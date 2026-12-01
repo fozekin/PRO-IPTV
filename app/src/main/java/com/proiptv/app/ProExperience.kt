@@ -626,7 +626,7 @@ class ProExperience(
         split.addView(right,LinearLayout.LayoutParams(0,-1,1f))
         right.addView(label(loc("Canlı Önizleme","Live Preview"),16f,true))
         space(right,8)
-        val view=PlayerView(activity).apply{
+        var view=PlayerView(activity).apply{
             useController=false
             setBackgroundColor(Color.BLACK)
             isFocusable=false
@@ -716,8 +716,27 @@ class ProExperience(
         fun openChannel(item:IptvItem) {
             selectedLiveId=item.id
             play(item)
-            view.player=player
             updateList()
+        }
+        refreshLivePreview={active:IptvItem->
+            if(currentSection=="live" && miniPlayer.parent!=null){
+                // A new SurfaceView prevents a frozen frame from the previous channel.
+                val previous=view
+                previous.player=null
+                miniPlayer.removeView(previous)
+                val fresh=PlayerView(activity).apply{
+                    useController=false
+                    setBackgroundColor(Color.BLACK)
+                    isFocusable=false
+                    setOnHoverListener(hoverHandler)
+                }
+                subtitles.apply(fresh,playbackSubtitleColor,playbackSubtitleSize)
+                miniPlayer.addView(fresh,0,FrameLayout.LayoutParams(-1,-1))
+                view=fresh
+                preview=fresh
+                selectedLiveId=active.id
+                updateList()
+            }
         }
         search.addTextChangedListener(object:TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
@@ -1040,6 +1059,10 @@ class ProExperience(
         currentVideoFormat="fit"
         manualTrackChoice=false
         try{
+            // One active video output only: do not steal fullscreen's surface
+            // by attaching the new player to an offscreen mini preview.
+            preview?.player=null
+            fullscreenView?.player=null
             player?.release()
             player=ExoPlayer.Builder(activity).build().also{ exo->
                 exo.addListener(object:Player.Listener{
@@ -1069,7 +1092,8 @@ class ProExperience(
                 exo.setMediaItem(MediaItem.fromUri(IptvData.streamUrl(server,user,pass,item)))
                 exo.prepare();exo.playWhenReady=true
             }
-            preview?.player=player
+            if(fullscreen!=null)fullscreenView?.player=player
+            else preview?.player=player
         }catch(e:Exception){Toast.makeText(activity,e.message,Toast.LENGTH_LONG).show()}
     }
 
@@ -1563,7 +1587,6 @@ class ProExperience(
         val index=activeLiveChannels.indexOfFirst{it.id==current.id}
         if(index<0||activeLiveChannels.isEmpty())return
         play(activeLiveChannels[(index+delta+activeLiveChannels.size)%activeLiveChannels.size])
-        fullscreenView?.player=player
     }
     private fun formatMs(ms:Long):String{
         val s=ms.coerceAtLeast(0L)/1000
