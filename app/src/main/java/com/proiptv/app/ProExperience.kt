@@ -626,14 +626,60 @@ class ProExperience(
         split.addView(right,LinearLayout.LayoutParams(0,-1,1f))
         right.addView(label(loc("Canlı Önizleme","Live Preview"),16f,true))
         space(right,8)
-        val view=PlayerView(activity).apply{useController=true;setBackgroundColor(Color.BLACK)}
+        val view=PlayerView(activity).apply{
+            useController=false
+            setBackgroundColor(Color.BLACK)
+            isFocusable=false
+        }
         subtitles.apply(view,playbackSubtitleColor,playbackSubtitleSize)
         preview=view
         view.player=player
-        right.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-        right.addView(button(loc("⛶ TAM EKRAN","⛶ FULLSCREEN")){fullScreen()},
-            LinearLayout.LayoutParams(-1,dp(50)))
-        view.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
+        val miniPlayer=FrameLayout(activity).apply{
+            isFocusable=true
+            isFocusableInTouchMode=false
+            contentDescription=loc("Canlı önizleme, tam ekran için OK","Live preview, press OK for fullscreen")
+        }
+        miniPlayer.addView(view,FrameLayout.LayoutParams(-1,-1))
+        val fullscreenOverlay=button("⛶") { fullScreen() }.apply{
+            alpha=0.85f
+            visibility=View.GONE
+            contentDescription=loc("Tam ekran","Fullscreen")
+            setBackgroundColor(0xA825123C.toInt())
+        }
+        miniPlayer.addView(fullscreenOverlay,FrameLayout.LayoutParams(dp(52),dp(44),
+            Gravity.TOP or Gravity.RIGHT).apply{setMargins(0,dp(8),dp(8),0)})
+        miniPlayer.setOnHoverListener { _,event->
+            when(event.actionMasked){
+                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> {
+                    fullscreenOverlay.visibility=View.VISIBLE
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    if(!fullscreenOverlay.isHovered && !fullscreenOverlay.hasFocus())
+                        fullscreenOverlay.visibility=View.GONE
+                }
+            }
+            false
+        }
+        fullscreenOverlay.setOnHoverListener { _,event->
+            if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)
+                fullscreenOverlay.visibility=View.VISIBLE
+            else if(event.actionMasked==MotionEvent.ACTION_HOVER_EXIT)
+                fullscreenOverlay.visibility=View.GONE
+            false
+        }
+        miniPlayer.setOnKeyListener { _,key,event->
+            if(event.action==KeyEvent.ACTION_DOWN &&
+                (key==KeyEvent.KEYCODE_DPAD_CENTER ||
+                 key==KeyEvent.KEYCODE_ENTER ||
+                 key==KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                if(player!=null){fullScreen();true}else false
+            }else false
+        }
+        miniPlayer.setOnFocusChangeListener{_,focused->
+            fullscreenOverlay.visibility=if(focused)View.VISIBLE else View.GONE
+        }
+        right.addView(miniPlayer,LinearLayout.LayoutParams(-1,0,1f))
 
         var filtered:List<IptvItem> = emptyList()
         val listAdapter=object:android.widget.BaseAdapter() {
@@ -689,7 +735,11 @@ class ProExperience(
         list.setOnKeyListener{_,key,event->
             if(event.action==KeyEvent.ACTION_DOWN &&
                 (key==KeyEvent.KEYCODE_DPAD_CENTER || key==KeyEvent.KEYCODE_ENTER || key==KeyEvent.KEYCODE_NUMPAD_ENTER)) {
-                filtered.getOrNull(list.selectedItemPosition)?.let{openChannel(it)}
+                filtered.getOrNull(list.selectedItemPosition)?.let{item->
+                    if(playing?.type=="live" && playing?.id==item.id && player!=null)
+                        fullScreen()
+                    else openChannel(item)
+                }
                 true
             }else false
         }
