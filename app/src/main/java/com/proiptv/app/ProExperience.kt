@@ -645,7 +645,6 @@ class ProExperience(
             isClickable=true
             isFocusable=false
             setBackgroundColor(Color.TRANSPARENT)
-            setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
         }
         miniPlayer.addView(miniTapLayer,FrameLayout.LayoutParams(-1,-1))
         var updateMiniPause:()->Unit={}
@@ -675,12 +674,19 @@ class ProExperience(
             miniPauseHide=Runnable{
                 if(player?.playWhenReady!=false)miniPause.visibility=View.GONE
             }
-            uiHandler.postDelayed(miniPauseHide!!,2300L)
+            uiHandler.postDelayed(miniPauseHide!!,5000L)
         }
         miniPause.setOnHoverListener { _,event ->
             if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
                 event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showMiniPause()
             false
+        }
+        // BlueStacks does not always deliver hover to the parent frame.
+        // A single press on the gesture layer reveals controls; double press still opens fullscreen.
+        val miniDoubleTap=DoubleTapHandler(activity){if(player!=null)fullScreen()}
+        miniTapLayer.setOnTouchListener { target,event ->
+            if(event.actionMasked==MotionEvent.ACTION_DOWN)showMiniPause()
+            miniDoubleTap.onTouch(target,event)
         }
         miniPlayer.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
             override fun onViewAttachedToWindow(v:View){}
@@ -1462,14 +1468,14 @@ class ProExperience(
         frame.addView(fullscreenTapLayer,FrameLayout.LayoutParams(-1,-1))
         val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
         frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        var reveal:()->Unit={}
         var syncFullscreenPause:()->Unit={}
-        var showFullscreenPause:()->Unit={}
         val fullscreenPause=button("⏸") {
             player?.let { exo ->
                 if(exo.playWhenReady)exo.pause() else exo.play()
             }
             syncFullscreenPause()
-            showFullscreenPause()
+            reveal()
         }.apply {
             alpha=0.60f
             contentDescription=loc("Oynat veya duraklat","Play or pause")
@@ -1479,31 +1485,18 @@ class ProExperience(
             fullscreenPause.text=if(player?.playWhenReady==false)"▶" else "⏸"
             fullscreenPause.contentDescription=if(player?.playWhenReady==false)
                 loc("Oynat","Play") else loc("Duraklat","Pause")
-            if(player?.playWhenReady==false)fullscreenPause.visibility=View.VISIBLE
-        }
-        frame.addView(fullscreenPause,FrameLayout.LayoutParams(dp(74),dp(68),Gravity.CENTER))
-        var fullscreenPauseHide:Runnable?=null
-        showFullscreenPause={
-            fullscreenPause.visibility=View.VISIBLE
-            fullscreenPauseHide?.let{uiHandler.removeCallbacks(it)}
-            fullscreenPauseHide=Runnable{
-                if(player?.playWhenReady!=false)fullscreenPause.visibility=View.GONE
-            }
-            uiHandler.postDelayed(fullscreenPauseHide!!,2300L)
         }
         fullscreenPause.setOnHoverListener { _,event ->
             if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
-                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showFullscreenPause()
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)reveal()
             false
         }
         fullscreenTapLayer.setOnHoverListener { _,event ->
             if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
-                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showFullscreenPause()
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)reveal()
             false
         }
         syncFullscreenPause()
-        showFullscreenPause()
-        var reveal:()->Unit={}
         var closeFullscreen:()->Unit={dialog.dismiss()}
         val top=row().apply{
             setPadding(dp(12),dp(5),dp(12),dp(5))
@@ -1522,7 +1515,10 @@ class ProExperience(
         top.addView(button("↶ "+loc("Geri","Back")){closeFullscreen()},
             LinearLayout.LayoutParams(dp(92),dp(50)))
         overlay.addView(top)
-        overlay.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
+        val centerControls=FrameLayout(activity)
+        centerControls.addView(fullscreenPause,
+            FrameLayout.LayoutParams(dp(74),dp(68),Gravity.CENTER))
+        overlay.addView(centerControls,LinearLayout.LayoutParams(-1,0,1f))
         val bottom=col(5).apply{setBackgroundColor(0xBA090611.toInt())}
         if(!live){
             val seek=SeekBar(activity).apply{max=1000}
@@ -1595,7 +1591,6 @@ class ProExperience(
         overlay.addView(bottom)
         var hide:Runnable?=null
         fun show(){
-            showFullscreenPause()
             overlay.visibility=View.VISIBLE
             hide?.let{uiHandler.removeCallbacks(it)}
             hide=Runnable{overlay.visibility=View.GONE}
@@ -1652,7 +1647,6 @@ class ProExperience(
         dialog.setContentView(frame)
         dialog.setOnDismissListener{
             hide?.let{uiHandler.removeCallbacks(it)}
-            fullscreenPauseHide?.let{uiHandler.removeCallbacks(it)}
             ticker?.let{uiHandler.removeCallbacks(it)}
             ticker=null
             saveCurrentPosition()
