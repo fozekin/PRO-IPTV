@@ -851,29 +851,78 @@ class ProExperience(
     private fun persistLanguage(){
         activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).edit().putString("language",language).apply()
     }
+
     fun refresh() {
         if(refreshing)return
         refreshing=true
-        Toast.makeText(activity,loc("Listeler arka planda güncelleniyor.","Refreshing in background."),Toast.LENGTH_SHORT).show()
-        Thread{
+        refreshStage=0
+        refreshCounts=IntArray(3)
+        if(currentSection!="home")home()
+        val dlg=Dialog(activity)
+        dlg.setCancelable(false)
+        dlg.setCanceledOnTouchOutside(false)
+        val panel=col(22).apply{background=bg(0xE6191029.toInt(),18f)}
+        val heading=label(loc("Listeler Güncelleniyor","Updating Lists"),21f,true).apply{gravity=Gravity.CENTER}
+        panel.addView(heading)
+        space(panel,12)
+        val progress=ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=3;setProgress(0);progressTintList=ColorStateList.valueOf(VIOLET)
+        }
+        panel.addView(progress,LinearLayout.LayoutParams(-1,dp(15)))
+        space(panel,10)
+        val percent=label("0%",22f,true,VIOLET).apply{gravity=Gravity.CENTER}
+        panel.addView(percent)
+        val counts=label("Canlı TV: —     Filmler: —     Diziler: —",13f).apply{gravity=Gravity.CENTER}
+        panel.addView(counts)
+        space(panel,8)
+        val stage=label(loc("Sunucuya bağlanılıyor...","Connecting to server..."),13f,false,SOFT)
+            .apply{gravity=Gravity.CENTER}
+        panel.addView(stage)
+        dlg.setContentView(panel)
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.window?.setLayout(dp(490).coerceAtMost(activity.resources.displayMetrics.widthPixels-dp(28)),-2)
+        refreshDialog=dlg
+        dlg.show()
+        dlg.window?.setLayout(dp(490).coerceAtMost(activity.resources.displayMetrics.widthPixels-dp(28)),-2)
+        fun finish(ok:Boolean,message:String) {
+            if(refreshDialog!==dlg)return
+            heading.text=if(ok)loc("Güncelleme Tamamlandı","Update Complete") else loc("Güncelleme Yapılamadı","Update Failed")
+            stage.text=message
+            if(ok){progress.progress=3;percent.text="100%"}
+            else stage.setTextColor(0xFFFF8888.toInt())
+            uiHandler.postDelayed({
+                if(refreshDialog===dlg) {
+                    refreshDialog=null;dlg.dismiss()
+                    if(currentSection!="home")home()
+                    else home()
+                }
+            },3000)
+        }
+        Thread {
             try{
-                IptvData.updateAll(activity,server,user,pass)
+                IptvData.updateAll(activity,server,user,pass){type,count,completed->
+                    activity.runOnUiThread{
+                        if(refreshDialog===dlg){
+                            refreshStage=completed;refreshCounts[completed-1]=count
+                            progress.progress=completed
+                            percent.text=(completed*100/3).toString()+"%"
+                            counts.text="Canlı TV: "+(if(completed>=1)refreshCounts[0].toString() else "—")+
+                                "   Filmler: "+(if(completed>=2)refreshCounts[1].toString() else "—")+
+                                "   Diziler: "+(if(completed>=3)refreshCounts[2].toString() else "—")
+                            stage.text=when(type){"live"->loc("Kanallar alındı","Channels loaded");"vod"->loc("Filmler alındı","Movies loaded");else->loc("Diziler alındı","Series loaded")}
+                        }
+                    }
+                }
                 val result=HashMap<String,IptvListing>()
                 for(type in listOf("live","vod","series"))result[type]=IptvData.read(activity,server,user,type)
                 activity.runOnUiThread{
-                    refreshing=false;cache.putAll(result)
-                    Toast.makeText(activity,loc("Listeler güncellendi.","Lists updated."),Toast.LENGTH_SHORT).show()
-                    // Keep a playing stream uninterrupted; refresh current catalog only when idle.
-                    if(playing==null) {
-                        if(currentSection=="home") home()
-                        else if(currentSection=="live")showLiveChannels()
-                        else if(currentSection in listOf("vod","series"))showCatalog(currentSection)
-                    }
+                    cache.putAll(result);refreshing=false
+                    finish(true,loc("İçerik listeleri hazır.","Content lists are ready."))
                 }
             }catch(e:Exception){
                 activity.runOnUiThread{
                     refreshing=false
-                    Toast.makeText(activity,loc("Güncellenemedi, önceki liste korundu: ","Refresh failed; cached list retained: ")+e.message,Toast.LENGTH_LONG).show()
+                    finish(false,loc("Sunucu yanıt vermedi. Eski listeler korundu.","Server unavailable. Previous lists retained."))
                 }
             }
         }.start()
