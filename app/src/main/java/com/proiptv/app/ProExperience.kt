@@ -573,18 +573,100 @@ class ProExperience(
             preview?.player=player
         }catch(e:Exception){Toast.makeText(activity,e.message,Toast.LENGTH_LONG).show()}
     }
+
+    private fun playAdjacentEpisode(delta:Int) {
+        val next=episodeIndex+delta
+        if(next<0||next>=episodeQueue.size) {
+            Toast.makeText(activity,loc("Bu sezonda başka bölüm yok.","No more episodes in this season."),Toast.LENGTH_SHORT).show()
+            return
+        }
+        episodeIndex=next
+        play(episodeQueue[next])
+        fullscreenView?.player=player
+    }
     private fun fullScreen() {
         val exo=player ?: return
         if(fullscreen!=null)return
         preview?.player=null
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val view=PlayerView(activity).apply{useController=true;player=exo}
-        dialog.setContentView(view)
+        val holder=col(7).apply{setBackgroundColor(Color.BLACK)}
+        val view=PlayerView(activity).apply{useController=false;player=exo}
+        fullscreenView=view
+        holder.addView(view,LinearLayout.LayoutParams(-1,0,1f))
+        val panel=col(5).apply{background=bg(0xFF191329.toInt())}
+        val name=label(playing?.name ?: "",15f,true)
+        panel.addView(name,LinearLayout.LayoutParams(-1,dp(30)))
+        val seek=SeekBar(activity).apply{max=1000;progressTintList=android.content.res.ColorStateList.valueOf(VIOLET)}
+        panel.addView(seek,LinearLayout.LayoutParams(-1,dp(38)))
+        val time=row()
+        val elapsed=label("00:00",12f,false,WHITE)
+        val total=label("00:00",12f,false,SOFT).apply{gravity=Gravity.RIGHT}
+        time.addView(elapsed,LinearLayout.LayoutParams(0,dp(25),1f))
+        time.addView(total,LinearLayout.LayoutParams(0,dp(25),1f))
+        panel.addView(time)
+        val controls=row().apply{gravity=Gravity.CENTER}
+        val isEpisode=playing?.type=="episode"
+        if(isEpisode)controls.addView(button("⏮"){playAdjacentEpisode(-1)},LinearLayout.LayoutParams(0,dp(54),1f))
+        controls.addView(button("-30 sn"){player?.seekTo(((player?.currentPosition?:0L)-30000L).coerceAtLeast(0L))},LinearLayout.LayoutParams(0,dp(54),1f))
+        controls.addView(button("⏯"){player?.let{it.playWhenReady=!it.playWhenReady}},LinearLayout.LayoutParams(0,dp(54),1f))
+        controls.addView(button("+30 sn"){player?.let{it.seekTo((it.currentPosition+30000L).coerceAtMost(it.duration.takeIf{d->d>0}?:Long.MAX_VALUE))}},LinearLayout.LayoutParams(0,dp(54),1f))
+        if(isEpisode)controls.addView(button("⏭"){playAdjacentEpisode(1)},LinearLayout.LayoutParams(0,dp(54),1f))
+        controls.addView(button("↶"){dialog.dismiss()},LinearLayout.LayoutParams(0,dp(54),1f))
+        panel.addView(controls)
+        holder.addView(panel)
+        var dragging=false
+        fun formatTime(ms:Long):String {
+            val seconds=(ms.coerceAtLeast(0L)/1000)
+            return String.format(java.util.Locale.getDefault(),"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60)
+        }
+        seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar:SeekBar?,progress:Int,fromUser:Boolean) {
+                if(fromUser){
+                    val duration=player?.duration?:0L
+                    if(duration>0)elapsed.text=formatTime(duration*progress/1000)
+                }
+            }
+            override fun onStartTrackingTouch(bar:SeekBar?){dragging=true}
+            override fun onStopTrackingTouch(bar:SeekBar?){
+                val duration=player?.duration?:0L
+                if(duration>0)player?.seekTo(duration*seek.progress/1000)
+                dragging=false
+            }
+        })
+        seek.setOnKeyListener{_,key,event->
+            if(event.action==KeyEvent.ACTION_DOWN && (key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)){
+                val delta=if(key==KeyEvent.KEYCODE_DPAD_RIGHT)30000L else -30000L
+                player?.seekTo(((player?.currentPosition?:0L)+delta).coerceAtLeast(0L))
+                true
+            }else false
+        }
+        val task=object:Runnable{
+            override fun run(){
+                if(fullscreen!=dialog)return
+                val p=player
+                val duration=p?.duration?:0L
+                val position=p?.currentPosition?:0L
+                seek.isEnabled=duration>0
+                if(duration>0&&!dragging)seek.progress=(1000L*position/duration).toInt().coerceIn(0,1000)
+                if(!dragging)elapsed.text=formatTime(position)
+                total.text=if(duration>0)formatTime(duration) else "--:--"
+                name.text=playing?.name ?: ""
+                uiHandler.postDelayed(this,450)
+            }
+        }
+        ticker=task
+        dialog.setContentView(holder)
         dialog.setOnDismissListener{
-            view.player=null;preview?.player=exo;fullscreen=null
+            uiHandler.removeCallbacks(task)
+            ticker=null
+            fullscreenView=null
+            view.player=null
+            preview?.player=player
+            fullscreen=null
         }
         fullscreen=dialog
         dialog.show()
+        uiHandler.post(task)
     }
     fun settings() {
         currentSection="settings"
