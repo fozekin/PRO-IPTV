@@ -615,6 +615,15 @@ class ProExperience(
                         Toast.makeText(activity,loc("Oynatma hatası: ","Playback error: ")+error.errorCodeName,Toast.LENGTH_LONG).show()
                     }
                 })
+                exo.addListener(object:Player.Listener {
+                    override fun onTracksChanged(tracks:Tracks) { applyLanguagePreferences(exo,tracks) }
+                    override fun onPlaybackStateChanged(state:Int) {
+                        if(state==Player.STATE_ENDED && playing?.id==item.id) {
+                            if(item.type=="episode" && episodeIndex+1<episodeQueue.size)playAdjacentEpisode(1)
+                            else if(item.type=="episode"||item.type=="vod")fullscreen?.dismiss()
+                        }
+                    }
+                })
                 exo.setMediaItem(MediaItem.fromUri(IptvData.streamUrl(server,user,pass,item)))
                 exo.prepare();exo.playWhenReady=true
             }
@@ -632,89 +641,188 @@ class ProExperience(
         play(episodeQueue[next])
         fullscreenView?.player=player
     }
+
+    private fun applyLanguagePreferences(exo:ExoPlayer,tracks:Tracks=exo.currentTracks) {
+        val hasTurkishAudio=tracks.groups.any { g->
+            g.type==C.TRACK_TYPE_AUDIO && (0 until g.length).any{i->
+                g.isTrackSupported(i) && g.getTrackFormat(i).language?.lowercase()?.startsWith("tr")==true
+            }
+        }
+        val subtitle=if(subtitlePreference=="auto") {
+            if(hasTurkishAudio)"off" else "tr"
+        } else subtitlePreference
+        val builder=exo.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(if(audioPreference=="auto"||audioPreference=="custom")"tr" else audioPreference)
+        if(subtitle=="off")builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true)
+        else builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).setPreferredTextLanguage(subtitle)
+        exo.trackSelectionParameters=builder.build()
+    }
+    private fun soundSubtitleMenu(after:()->Unit) {
+        val exo=player?:return
+        val options=ArrayList<Pair<String,Pair<Int,TrackSelectionOverride?>>>()
+        options.add(loc("Ses: Türkçe öncelikli","Audio: Turkish preferred") to (C.TRACK_TYPE_AUDIO to null))
+        options.add(loc("Altyazı: Kapalı","Subtitle: Off") to (C.TRACK_TYPE_TEXT to null))
+        for(group in exo.currentTracks.groups) {
+            if(group.type!=C.TRACK_TYPE_AUDIO && group.type!=C.TRACK_TYPE_TEXT)continue
+            for(i in 0 until group.length) {
+                if(!group.isTrackSupported(i))continue
+                val fmt=group.getTrackFormat(i)
+                val kind=if(group.type==C.TRACK_TYPE_AUDIO)loc("Ses","Audio") else loc("Altyazı","Subtitle")
+                val label=kind+": "+(fmt.language?:"?")+(if(fmt.label.isNullOrBlank())"" else " • "+fmt.label)
+                options.add(label to (group.type to TrackSelectionOverride(group.mediaTrackGroup,listOf(i))))
+            }
+        }
+        AlertDialog.Builder(activity).setTitle(loc("Ses ve Altyazı","Audio and Subtitles"))
+            .setItems(options.map{it.first}.toTypedArray()){_,which->
+                val (type,override)=options[which].second
+                val builder=exo.trackSelectionParameters.buildUpon()
+                if(override!=null)builder.setOverrideForType(override)
+                else if(type==C.TRACK_TYPE_TEXT)builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true)
+                else builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguage("tr")
+                if(override!=null && type==C.TRACK_TYPE_TEXT)builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
+                exo.trackSelectionParameters=builder.build()
+                if(type==C.TRACK_TYPE_AUDIO)audioPreference=if(override==null)"tr" else "custom"
+                else subtitlePreference=if(override==null)"off" else "custom"
+                preferences.edit().putString("audio",audioPreference).putString("subtitle",subtitlePreference).apply()
+                after()
+            }.setNegativeButton(loc("Kapat","Close")){_,_->after()}.show()
+    }
     private fun fullScreen() {
-        val exo=player ?: return
+        val exo=player?:return
         if(fullscreen!=null)return
         preview?.player=null
+        val type=playing?.type ?: "live"
+        val live=type=="live"
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val holder=col(7).apply{setBackgroundColor(Color.BLACK)}
-        val view=PlayerView(activity).apply{useController=false;player=exo}
-        fullscreenView=view
-        holder.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-        val panel=col(5).apply{background=bg(0xFF191329.toInt())}
-        val name=label(playing?.name ?: "",15f,true)
-        panel.addView(name,LinearLayout.LayoutParams(-1,dp(30)))
-        val seek=SeekBar(activity).apply{max=1000;progressTintList=android.content.res.ColorStateList.valueOf(VIOLET)}
-        panel.addView(seek,LinearLayout.LayoutParams(-1,dp(38)))
-        val time=row()
-        val elapsed=label("00:00",12f,false,WHITE)
-        val total=label("00:00",12f,false,SOFT).apply{gravity=Gravity.RIGHT}
-        time.addView(elapsed,LinearLayout.LayoutParams(0,dp(25),1f))
-        time.addView(total,LinearLayout.LayoutParams(0,dp(25),1f))
-        panel.addView(time)
-        val controls=row().apply{gravity=Gravity.CENTER}
-        val isEpisode=playing?.type=="episode"
-        if(isEpisode)controls.addView(button("⏮"){playAdjacentEpisode(-1)},LinearLayout.LayoutParams(0,dp(54),1f))
-        controls.addView(button("-30 sn"){player?.seekTo(((player?.currentPosition?:0L)-30000L).coerceAtLeast(0L))},LinearLayout.LayoutParams(0,dp(54),1f))
-        controls.addView(button("⏯"){player?.let{it.playWhenReady=!it.playWhenReady}},LinearLayout.LayoutParams(0,dp(54),1f))
-        controls.addView(button("+30 sn"){player?.let{it.seekTo((it.currentPosition+30000L).coerceAtMost(it.duration.takeIf{d->d>0}?:Long.MAX_VALUE))}},LinearLayout.LayoutParams(0,dp(54),1f))
-        if(isEpisode)controls.addView(button("⏭"){playAdjacentEpisode(1)},LinearLayout.LayoutParams(0,dp(54),1f))
-        controls.addView(button("↶"){dialog.dismiss()},LinearLayout.LayoutParams(0,dp(54),1f))
-        panel.addView(controls)
-        holder.addView(panel)
-        var dragging=false
-        fun formatTime(ms:Long):String {
-            val seconds=(ms.coerceAtLeast(0L)/1000)
-            return String.format(java.util.Locale.getDefault(),"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60)
+        val frame=FrameLayout(activity).apply{setBackgroundColor(Color.BLACK)}
+        val video=PlayerView(activity).apply{useController=false;player=exo}
+        fullscreenView=video
+        frame.addView(video,FrameLayout.LayoutParams(-1,-1))
+        val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
+        frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        var reveal:()->Unit={}
+        val top=row().apply{
+            setPadding(dp(12),dp(5),dp(12),dp(5))
+            setBackgroundColor(0xBA090611.toInt())
         }
-        seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar:SeekBar?,progress:Int,fromUser:Boolean) {
-                if(fromUser){
-                    val duration=player?.duration?:0L
-                    if(duration>0)elapsed.text=formatTime(duration*progress/1000)
+        val name=label(playing?.name ?: "",17f,true)
+        top.addView(name,LinearLayout.LayoutParams(0,dp(52),1f))
+        if(!live)top.addView(button("⚙ "+loc("Ses / Altyazı","Audio / Subtitles")){
+            reveal()
+            soundSubtitleMenu{reveal()}
+        },LinearLayout.LayoutParams(dp(160),dp(50)))
+        top.addView(button("↶ "+loc("Geri","Back")){dialog.dismiss()},
+            LinearLayout.LayoutParams(dp(92),dp(50)))
+        overlay.addView(top)
+        overlay.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
+        val bottom=col(5).apply{setBackgroundColor(0xBA090611.toInt())}
+        if(!live){
+            val seek=SeekBar(activity).apply{max=1000}
+            bottom.addView(seek,LinearLayout.LayoutParams(-1,dp(40)))
+            val time=row()
+            val elapsed=label("00:00",12f)
+            val durationLabel=label("--:--",12f,false,SOFT).apply{gravity=Gravity.RIGHT}
+            time.addView(elapsed,LinearLayout.LayoutParams(0,dp(22),1f))
+            time.addView(durationLabel,LinearLayout.LayoutParams(0,dp(22),1f))
+            bottom.addView(time)
+            var dragging=false
+            seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){
+                    if(fromUser){
+                        val duration=player?.duration?:0L
+                        if(duration>0)elapsed.text=formatMs(duration*p/1000)
+                        reveal()
+                    }
+                }
+                override fun onStartTrackingTouch(s:SeekBar?){dragging=true;reveal()}
+                override fun onStopTrackingTouch(s:SeekBar?){
+                    val d=player?.duration?:0L
+                    if(d>0)player?.seekTo(d*seek.progress/1000)
+                    dragging=false;reveal()
+                }
+            })
+            val task=object:Runnable{
+                override fun run(){
+                    if(fullscreen!=dialog)return
+                    val p=player
+                    val d=p?.duration?:0L
+                    seek.isEnabled=d>0
+                    if(d>0 && !dragging)seek.progress=(1000L*(p?.currentPosition?:0L)/d).toInt().coerceIn(0,1000)
+                    if(!dragging)elapsed.text=formatMs(p?.currentPosition?:0L)
+                    durationLabel.text=if(d>0)formatMs(d) else "--:--"
+                    name.text=playing?.name ?: ""
+                    uiHandler.postDelayed(this,450)
                 }
             }
-            override fun onStartTrackingTouch(bar:SeekBar?){dragging=true}
-            override fun onStopTrackingTouch(bar:SeekBar?){
-                val duration=player?.duration?:0L
-                if(duration>0)player?.seekTo(duration*seek.progress/1000)
-                dragging=false
-            }
-        })
-        seek.setOnKeyListener{_,key,event->
-            if(event.action==KeyEvent.ACTION_DOWN && (key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)){
-                val delta=if(key==KeyEvent.KEYCODE_DPAD_RIGHT)30000L else -30000L
-                player?.seekTo(((player?.currentPosition?:0L)+delta).coerceAtLeast(0L))
-                true
+            ticker=task
+            uiHandler.post(task)
+        }
+        val controls=row().apply{gravity=Gravity.CENTER}
+        if(live){
+            controls.addView(button("❮ "+loc("Önceki","Previous")){changeLive(-1);reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+            controls.addView(button(loc("Sonraki","Next")+" ❯"){changeLive(1);reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+        }else{
+            if(type=="episode")controls.addView(button("⏮"){playAdjacentEpisode(-1);reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+            controls.addView(button("-30"){player?.let{it.seekTo((it.currentPosition-30000L).coerceAtLeast(0L))};reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+            controls.addView(button("⏯"){player?.let{it.playWhenReady=!it.playWhenReady};reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+            controls.addView(button("+30"){player?.let{it.seekTo((it.currentPosition+30000L).coerceAtMost(it.duration.takeIf{d->d>0}?:Long.MAX_VALUE))};reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+            if(type=="episode")controls.addView(button("⏭"){playAdjacentEpisode(1);reveal()},
+                LinearLayout.LayoutParams(0,dp(52),1f))
+        }
+        bottom.addView(controls)
+        overlay.addView(bottom)
+        var hide:Runnable?=null
+        fun show(){
+            overlay.visibility=View.VISIBLE
+            hide?.let{uiHandler.removeCallbacks(it)}
+            hide=Runnable{overlay.visibility=View.GONE}
+            uiHandler.postDelayed(hide!!,5000)
+        }
+        reveal={show()}
+        video.setOnTouchListener{_,event->
+            if(event.action==MotionEvent.ACTION_MOVE||event.action==MotionEvent.ACTION_DOWN)show()
+            false
+        }
+        overlay.setOnTouchListener{_,event->show();false}
+        dialog.setOnKeyListener{_,key,event->
+            if(event.action==KeyEvent.ACTION_DOWN){
+                val hidden=overlay.visibility!=View.VISIBLE
+                show()
+                if(key==KeyEvent.KEYCODE_BACK){dialog.dismiss();true}
+                else hidden
             }else false
         }
-        val task=object:Runnable{
-            override fun run(){
-                if(fullscreen!=dialog)return
-                val p=player
-                val duration=p?.duration?:0L
-                val position=p?.currentPosition?:0L
-                seek.isEnabled=duration>0
-                if(duration>0&&!dragging)seek.progress=(1000L*position/duration).toInt().coerceIn(0,1000)
-                if(!dragging)elapsed.text=formatTime(position)
-                total.text=if(duration>0)formatTime(duration) else "--:--"
-                name.text=playing?.name ?: ""
-                uiHandler.postDelayed(this,450)
-            }
-        }
-        ticker=task
-        dialog.setContentView(holder)
+        dialog.setContentView(frame)
         dialog.setOnDismissListener{
-            uiHandler.removeCallbacks(task)
+            hide?.let{uiHandler.removeCallbacks(it)}
+            ticker?.let{uiHandler.removeCallbacks(it)}
             ticker=null
+            video.player=null
             fullscreenView=null
-            view.player=null
-            preview?.player=player
             fullscreen=null
+            if(live)preview?.player=player
+            else {player?.release();player=null;playing=null}
         }
         fullscreen=dialog
         dialog.show()
-        uiHandler.post(task)
+        show()
+    }
+    private fun changeLive(delta:Int){
+        val current=playing?:return
+        val index=activeLiveChannels.indexOfFirst{it.id==current.id}
+        if(index<0||activeLiveChannels.isEmpty())return
+        play(activeLiveChannels[(index+delta+activeLiveChannels.size)%activeLiveChannels.size])
+        fullscreenView?.player=player
+    }
+    private fun formatMs(ms:Long):String{
+        val s=ms.coerceAtLeast(0L)/1000
+        return String.format(Locale.getDefault(),"%02d:%02d:%02d",s/3600,(s/60)%60,s%60)
     }
     fun settings() {
         currentSection="settings"
