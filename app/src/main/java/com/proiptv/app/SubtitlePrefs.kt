@@ -48,13 +48,16 @@ class SubtitlePrefs(private val context:Context) {
         return CaptionStyleCompat(foreground,bg,Color.TRANSPARENT,edgeType,
             Color.BLACK,if(bold)Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
     }
-    fun apply(view:PlayerView){
+    fun apply(view:PlayerView, colorOverride:Int?=null, sizeOverride:Int?=null){
         view.subtitleView?.apply{
             setApplyEmbeddedStyles(false)
             setApplyEmbeddedFontSizes(false)
-            setStyle(style())
+            val base=style()
+            setStyle(if(colorOverride==null)base else CaptionStyleCompat(
+                colorOverride,base.backgroundColor,base.windowColor,base.edgeType,
+                base.edgeColor,base.typeface))
             setFixedTextSize(TypedValue.COMPLEX_UNIT_SP,
-                listOf(14f,19f,25f,31f)[size])
+                listOf(14f,19f,25f,31f)[(sizeOverride?:size).coerceIn(0,3)])
         }
     }
 }
