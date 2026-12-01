@@ -324,7 +324,7 @@ class ProExperience(
             Triple("vod",loc("FİLMLER","MOVIES"),"vod"),
             Triple("series",loc("DİZİLER","SERIES"),"series")
         ).forEach{(type,title,icon)->
-            val count=cache[type]?.let{listing->visibility.visibleItems(type,listing).distinctBy{it.id}.size} ?: 0
+            val count=cache[type]?.let{listing->this@ProExperience.visibility.visibleItems(type,listing).distinctBy{it.id}.size} ?: 0
             val countTitle=when(type){
                 "live"->loc("$count Kanal","$count Channels")
                 "vod"->loc("$count Film","$count Movies")
@@ -442,11 +442,11 @@ class ProExperience(
         currentSection="categories"
         selectedCategory=""
         val raw=cache[type]?:IptvListing(emptyList(),emptyList())
-        val listing=raw.copy(items=visibility.visibleItems(type,raw),
+        val listing=raw.copy(items=this@ProExperience.visibility.visibleItems(type,raw),
             categories=raw.categories.filter{cat->
-                !visibility.isHidden(type,cat.id) &&
-                !(visibility.isLocked(type,cat.id)&&!visibility.unlocked()) &&
-                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+                !this@ProExperience.visibility.isHidden(type,cat.id) &&
+                !(this@ProExperience.visibility.isLocked(type,cat.id)&&!this@ProExperience.visibility.unlocked()) &&
+                !(this@ProExperience.visibility.isAdult(cat.name)&&!this@ProExperience.visibility.unlocked())
             })
         val counts=listing.items.groupingBy{it.category}.eachCount()
         val root=base(categoryTitle(type))
@@ -483,11 +483,11 @@ class ProExperience(
         preview=null
         currentSection="live"
         val raw=cache["live"]?:IptvListing(emptyList(),emptyList())
-        val listing=raw.copy(items=visibility.visibleItems("live",raw),
+        val listing=raw.copy(items=this@ProExperience.visibility.visibleItems("live",raw),
             categories=raw.categories.filter{cat->
-                !visibility.isHidden("live",cat.id)&&
-                !(visibility.isLocked("live",cat.id)&&!visibility.unlocked())&&
-                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+                !this@ProExperience.visibility.isHidden("live",cat.id)&&
+                !(this@ProExperience.visibility.isLocked("live",cat.id)&&!this@ProExperience.visibility.unlocked())&&
+                !(this@ProExperience.visibility.isAdult(cat.name)&&!this@ProExperience.visibility.unlocked())
             })
         activeLiveChannels=listing.items.filter{selectedCategory.isBlank()||it.category==selectedCategory}
         val root=base(sectionTitle("live"))
@@ -608,11 +608,11 @@ class ProExperience(
         val title=when(type){"live"->loc("Canlı TV","Live TV");"vod"->loc("Filmler","Movies");else->loc("Diziler","Series")}
         val root=base(title)
         val raw=cache[type] ?: IptvListing(emptyList(),emptyList())
-        val listing=raw.copy(items=visibility.visibleItems(type,raw),
+        val listing=raw.copy(items=this@ProExperience.visibility.visibleItems(type,raw),
             categories=raw.categories.filter{cat->
-                !visibility.isHidden(type,cat.id)&&
-                !(visibility.isLocked(type,cat.id)&&!visibility.unlocked())&&
-                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+                !this@ProExperience.visibility.isHidden(type,cat.id)&&
+                !(this@ProExperience.visibility.isLocked(type,cat.id)&&!this@ProExperience.visibility.unlocked())&&
+                !(this@ProExperience.visibility.isAdult(cat.name)&&!this@ProExperience.visibility.unlocked())
             })
         val categoryCounts=listing.items.groupingBy{it.category}.eachCount()
         val content=row()
@@ -1269,7 +1269,7 @@ class ProExperience(
             .setNegativeButton(loc("Vazgeç","Cancel"),null)
             .setPositiveButton(loc("Onayla","Confirm")){_,_->
                 val pin=entry.text.toString()
-                val ok=if(create)visibility.setPin(pin) else visibility.unlock(pin)
+                val ok=if(create)this@ProExperience.visibility.setPin(pin) else this@ProExperience.visibility.unlock(pin)
                 if(ok){if(create)Toast.makeText(activity,
                     loc("PIN oluşturuldu","PIN saved"),Toast.LENGTH_SHORT).show();onGranted()}
                 else Toast.makeText(activity,loc("Geçersiz PIN","Invalid PIN"),Toast.LENGTH_SHORT).show()
@@ -1285,7 +1285,7 @@ class ProExperience(
         body.addView(label(loc("İÇERİK YÖNETİMİ","CONTENT MANAGEMENT"),
             21f,true,0xFFDDB4FF.toInt()))
         space(body,8)
-        val pinReady=visibility.hasPin()
+        val pinReady=this@ProExperience.visibility.hasPin()
         body.addView(label(loc("İlgilenmediğiniz kategorileri gizleyin veya PIN ile koruyun.",
             "Hide unused categories or protect them with a PIN."),13f,false,SOFT))
         space(body,10)
@@ -1295,10 +1295,10 @@ class ProExperience(
             if(pinReady)pinPrompt { pinPrompt(true){contentManagement()} }
             else pinPrompt(true){contentManagement()}
         },LinearLayout.LayoutParams(0,dp(48),1f))
-        pinActions.addView(button(if(visibility.unlocked())loc("Kilitle","Lock")
+        pinActions.addView(button(if(this@ProExperience.visibility.unlocked())loc("Kilitle","Lock")
             else loc("PIN ile Aç","Unlock with PIN")){
-            if(visibility.unlocked()){visibility.lock();contentManagement()}
-            else if(!visibility.hasPin())pinPrompt(true){contentManagement()}
+            if(this@ProExperience.visibility.unlocked()){this@ProExperience.visibility.lock();contentManagement()}
+            else if(!this@ProExperience.visibility.hasPin())pinPrompt(true){contentManagement()}
             else pinPrompt {contentManagement()}
         },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(8)})
         body.addView(pinActions)
@@ -1307,13 +1307,13 @@ class ProExperience(
             text=loc("XX / 18+ ve diğer yetişkin kategorilerini otomatik koru",
                 "Automatically protect XX / 18+ and other adult categories")
             setTextColor(WHITE)
-            isChecked=visibility.autoDetect()
+            isChecked=this@ProExperience.visibility.autoDetect()
             setOnCheckedChangeListener{_,checked->
-                if(visibility.hasPin() && !visibility.unlocked()) {
+                if(this@ProExperience.visibility.hasPin() && !this@ProExperience.visibility.unlocked()) {
                     isChecked=!checked
                     pinPrompt {contentManagement()}
                 } else {
-                    visibility.setAutoDetect(checked)
+                    this@ProExperience.visibility.setAutoDetect(checked)
                     Toast.makeText(activity,loc("Tercih kaydedildi","Setting saved"),
                         Toast.LENGTH_SHORT).show()
                 }
@@ -1332,24 +1332,24 @@ class ProExperience(
             body.addView(label(section,17f,true,0xFFDDB4FF.toInt()))
             val listing=cache[type]?:IptvListing(emptyList(),emptyList())
             for(cat in listing.categories){
-                val detected=visibility.isAdult(cat.name)
-                if(detected&&!visibility.unlocked())continue
+                val detected=this@ProExperience.visibility.isAdult(cat.name)
+                if(detected&&!this@ProExperience.visibility.unlocked())continue
                 val line=row()
-                val hidden=visibility.isHidden(type,cat.id)
-                val locked=visibility.isLocked(type,cat.id)
+                val hidden=this@ProExperience.visibility.isHidden(type,cat.id)
+                val locked=this@ProExperience.visibility.isLocked(type,cat.id)
                 val name=label(cat.name,13f,false,WHITE)
                 line.addView(name,LinearLayout.LayoutParams(0,dp(48),1f))
                 line.addView(button(if(hidden)loc("Göster","Show") else loc("Gizle","Hide"),hidden){
-                    visibility.toggle(type,cat.id,false);contentManagement()
+                    this@ProExperience.visibility.toggle(type,cat.id,false);contentManagement()
                 },LinearLayout.LayoutParams(dp(95),dp(46)))
                 line.addView(button(if(locked)loc("Aç","Unlock") else loc("Kilitle","Lock"),locked){
-                    if(!visibility.hasPin())pinPrompt(true){
-                        visibility.toggle(type,cat.id,true);contentManagement()
+                    if(!this@ProExperience.visibility.hasPin())pinPrompt(true){
+                        this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()
                     }
-                    else if(!visibility.unlocked())pinPrompt {
-                        visibility.toggle(type,cat.id,true);contentManagement()
+                    else if(!this@ProExperience.visibility.unlocked())pinPrompt {
+                        this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()
                     }
-                    else {visibility.toggle(type,cat.id,true);contentManagement()}
+                    else {this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()}
                 },LinearLayout.LayoutParams(dp(100),dp(46)).apply{leftMargin=dp(5)})
                 body.addView(line)
             }
