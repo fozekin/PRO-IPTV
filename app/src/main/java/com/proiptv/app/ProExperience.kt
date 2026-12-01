@@ -885,17 +885,25 @@ class ProExperience(
         panel.addView(label(loc("SES VE ALTYAZI","AUDIO & SUBTITLES"),21f,true,
             0xFFDDB4FF.toInt()))
         space(panel,10)
-        val content=col(0)
-        val scroller=ScrollView(activity)
-        scroller.addView(content)
-        panel.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+        val columns=row()
+        val audioColumn=col(5).apply{background=bg(0x992C173F.toInt(),12f)}
+        val subtitleColumn=col(5).apply{background=bg(0x992C173F.toInt(),12f)}
+        for(content in listOf(audioColumn,subtitleColumn)){
+            val scroller=ScrollView(activity).apply{isVerticalScrollBarEnabled=false}
+            scroller.addView(content)
+            columns.addView(scroller,LinearLayout.LayoutParams(0,-1,1f).apply{
+                leftMargin=dp(4);rightMargin=dp(4)
+            })
+        }
+        panel.addView(columns,LinearLayout.LayoutParams(-1,0,1f))
         fun render() {
-            content.removeAllViews()
-            fun header(text:String) {
+            audioColumn.removeAllViews()
+            subtitleColumn.removeAllViews()
+            fun header(content:LinearLayout,text:String) {
                 content.addView(label(text,17f,true,0xFFD9A6FF.toInt()),
                     LinearLayout.LayoutParams(-1,dp(36)))
             }
-            fun option(title:String,selected:Boolean,choose:()->Unit) {
+            fun option(content:LinearLayout,title:String,selected:Boolean,choose:()->Unit) {
                 val line=row().apply{
                     setPadding(dp(13),dp(4),dp(13),dp(4))
                     background=GradientDrawable().apply{
@@ -918,11 +926,11 @@ class ProExperience(
             }
             val tracks=exo.currentTracks
             val params=exo.trackSelectionParameters
-            header(loc("SES","AUDIO"))
+            header(audioColumn,loc("SES","AUDIO"))
             val hasAudioOverride=params.overrides.values.any{
                 it.mediaTrackGroup.type==C.TRACK_TYPE_AUDIO
             }
-            option(loc("Otomatik / Türkçe Öncelikli","Auto / Turkish Priority"),
+            option(audioColumn,loc("Otomatik / Türkçe Öncelikli","Auto / Turkish Priority"),
                 !hasAudioOverride){
                 manualTrackChoice=true
                 exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
@@ -941,17 +949,16 @@ class ProExperience(
                         }
                     val selected=group.isTrackSelected(i)
                     val override=TrackSelectionOverride(group.mediaTrackGroup,listOf(i))
-                    option(name,selected){
+                    option(audioColumn,name,selected){
                         manualTrackChoice=true
                         exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
                             .setOverrideForType(override).build()
                     }
                 }
             }
-            space(content,10)
-            header(loc("ALTYAZI","SUBTITLES"))
+            header(subtitleColumn,loc("ALTYAZI","SUBTITLES"))
             val disabled=params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-            option(loc("Kapalı","Off"),disabled){
+            option(subtitleColumn,loc("Kapalı","Off"),disabled){
                 manualTrackChoice=true
                 exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -986,8 +993,8 @@ class ProExperience(
         dlg.show()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         val metrics=activity.resources.displayMetrics
-        dlg.window?.setLayout(kotlin.math.min(dp(510),metrics.widthPixels-dp(30)),
-            kotlin.math.min(dp(650),metrics.heightPixels-dp(50)))
+        dlg.window?.setLayout(kotlin.math.min(dp(740),metrics.widthPixels-dp(30)),
+            kotlin.math.min(dp(430),metrics.heightPixels-dp(50)))
     }
 
     private fun formatMenu(video:PlayerView,after:()->Unit) {
