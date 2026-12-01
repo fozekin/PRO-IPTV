@@ -12,8 +12,8 @@ android {
         applicationId = "com.proiptv.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.0.7"
+        versionCode = 22
+        versionName = "1.0.8"
     }
 
     buildFeatures { compose = true }
