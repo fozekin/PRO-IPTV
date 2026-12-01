@@ -648,6 +648,31 @@ class ProExperience(
             setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
         }
         miniPlayer.addView(miniTapLayer,FrameLayout.LayoutParams(-1,-1))
+        var updateMiniPause:()->Unit={}
+        val miniPause=button("⏸") {
+            player?.let { exo ->
+                if(exo.playWhenReady)exo.pause() else exo.play()
+            }
+            updateMiniPause()
+        }.apply {
+            alpha=0.60f
+            contentDescription=loc("Oynat veya duraklat","Play or pause")
+            background=bg(0xC5221438.toInt(),26f)
+        }
+        updateMiniPause={
+            miniPause.text=if(player?.playWhenReady==false)"▶" else "⏸"
+            miniPause.contentDescription=if(player?.playWhenReady==false)
+                loc("Oynat","Play") else loc("Duraklat","Pause")
+        }
+        miniPlayer.addView(miniPause,FrameLayout.LayoutParams(dp(58),dp(52),Gravity.CENTER))
+        miniPause.setOnHoverListener { _,event ->
+            when(event.actionMasked){
+                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> miniPause.alpha=1f
+                MotionEvent.ACTION_HOVER_EXIT -> miniPause.alpha=0.60f
+            }
+            false
+        }
+        updateMiniPause()
         // BlueStacks may send hover/touch to the PlayerView child, not its parent.
         // Keep a faint fullscreen control available even without hover support.
         val fullscreenOverlay=button("⛶") { if(player!=null)fullScreen() }.apply{
@@ -716,6 +741,7 @@ class ProExperience(
         fun openChannel(item:IptvItem) {
             selectedLiveId=item.id
             play(item)
+            updateMiniPause()
             updateList()
         }
         refreshLivePreview={active:IptvItem->
@@ -735,6 +761,7 @@ class ProExperience(
                 view=fresh
                 preview=fresh
                 selectedLiveId=active.id
+                updateMiniPause()
                 updateList()
             }
         }
@@ -1415,6 +1442,31 @@ class ProExperience(
         frame.addView(fullscreenTapLayer,FrameLayout.LayoutParams(-1,-1))
         val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
         frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        var syncFullscreenPause:()->Unit={}
+        val fullscreenPause=button("⏸") {
+            player?.let { exo ->
+                if(exo.playWhenReady)exo.pause() else exo.play()
+            }
+            syncFullscreenPause()
+        }.apply {
+            alpha=0.60f
+            contentDescription=loc("Oynat veya duraklat","Play or pause")
+            background=bg(0xC5221438.toInt(),36f)
+        }
+        syncFullscreenPause={
+            fullscreenPause.text=if(player?.playWhenReady==false)"▶" else "⏸"
+            fullscreenPause.contentDescription=if(player?.playWhenReady==false)
+                loc("Oynat","Play") else loc("Duraklat","Pause")
+        }
+        frame.addView(fullscreenPause,FrameLayout.LayoutParams(dp(74),dp(68),Gravity.CENTER))
+        fullscreenPause.setOnHoverListener { _,event ->
+            when(event.actionMasked){
+                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> fullscreenPause.alpha=1f
+                MotionEvent.ACTION_HOVER_EXIT -> fullscreenPause.alpha=0.60f
+            }
+            false
+        }
+        syncFullscreenPause()
         var reveal:()->Unit={}
         var closeFullscreen:()->Unit={dialog.dismiss()}
         val top=row().apply{
@@ -1484,11 +1536,11 @@ class ProExperience(
         val controls=row().apply{gravity=Gravity.CENTER}
         if(live){
             controls.addView(button("❮ "+loc("Önceki","Previous")){
-                changeLive(-1);name.text=playing?.name?:"";reveal()
+                changeLive(-1);name.text=playing?.name?:"";syncFullscreenPause();reveal()
             },
                 LinearLayout.LayoutParams(0,dp(52),1f))
             controls.addView(button(loc("Sonraki","Next")+" ❯"){
-                changeLive(1);name.text=playing?.name?:"";reveal()
+                changeLive(1);name.text=playing?.name?:"";syncFullscreenPause();reveal()
             },
                 LinearLayout.LayoutParams(0,dp(52),1f))
         }else{
@@ -1496,7 +1548,7 @@ class ProExperience(
                 LinearLayout.LayoutParams(0,dp(52),1f))
             controls.addView(button("-30"){player?.let{it.seekTo((it.currentPosition-30000L).coerceAtLeast(0L))};reveal()},
                 LinearLayout.LayoutParams(0,dp(52),1f))
-            controls.addView(button("⏯"){player?.let{it.playWhenReady=!it.playWhenReady};reveal()},
+            controls.addView(button("⏯"){player?.let{it.playWhenReady=!it.playWhenReady};syncFullscreenPause();reveal()},
                 LinearLayout.LayoutParams(0,dp(52),1f))
             controls.addView(button("+30"){player?.let{it.seekTo((it.currentPosition+30000L).coerceAtMost(it.duration.takeIf{d->d>0}?:Long.MAX_VALUE))};reveal()},
                 LinearLayout.LayoutParams(0,dp(52),1f))
