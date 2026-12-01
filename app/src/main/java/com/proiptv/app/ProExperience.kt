@@ -93,6 +93,20 @@ class ProExperience(
     private var currentVideoFormat="fit"
     private val visibility=ContentRules(activity,server,user)
     private val subtitles=SubtitlePrefs(activity)
+    private val watchLibrary=WatchLibrary(activity,server,user)
+    private var playParentType=""
+    private var playParentId=""
+    private var playEpisodeId=""
+    private var playSeason=0
+    private var lastResumeSave=0L
+    private var pendingResumePosition=0L
+    private fun saveCurrentPosition(){
+        val exo=player?:return
+        if(playParentId.isNotBlank() && exo.currentPosition>0L){
+            watchLibrary.save(playParentType,playParentId,playEpisodeId,playSeason,
+                exo.currentPosition,exo.duration.coerceAtLeast(0L))
+        }
+    }
     private var playbackSubtitleColor:Int?=null
     private var playbackSubtitleSize:Int?=null
     private fun applyPlaybackSubtitles(){
@@ -148,7 +162,10 @@ class ProExperience(
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
-        for(type in listOf("live","vod","series"))cache[type]=IptvData.read(activity,server,user,type)
+        for(type in listOf("live","vod","series")){
+            cache[type]=IptvData.read(activity,server,user,type)
+            if(type!="live")watchLibrary.ensureBaseline(type,cache[type]?.items?:emptyList())
+        }
     }
 
     private fun loc(tr:String,en:String)=if(language=="tr")tr else en
@@ -461,6 +478,7 @@ class ProExperience(
     }
 
     private fun stopPlayback() {
+        saveCurrentPosition()
         playbackSubtitleColor=null
         playbackSubtitleSize=null
         ticker?.let{uiHandler.removeCallbacks(it)}
@@ -474,6 +492,9 @@ class ProExperience(
         player?.release()
         player=null
         playing=null
+        playParentId=""
+        playParentType=""
+        playEpisodeId=""
     }
     private fun navigateHome() {
         home()
@@ -888,8 +909,20 @@ class ProExperience(
         box.tag="inline_player"
         container.addView(box,0)
     }
-    private fun play(item:IptvItem) {
+    private fun play(item:IptvItem,seekTo:Long=0L) {
+        saveCurrentPosition()
         playing=item
+        if(item.type=="vod"){
+            playParentType="vod";playParentId=item.id
+            playEpisodeId="";playSeason=0
+        }else if(item.type=="episode"){
+            playParentType="series";playParentId=detailItem?.id?:""
+            playEpisodeId=item.id;playSeason=item.category.toIntOrNull()?:0
+        }else{
+            playParentType="";playParentId="";playEpisodeId=""
+        }
+        pendingResumePosition=seekTo
+        lastResumeSave=0L
         currentVideoFormat="fit"
         manualTrackChoice=false
         try{
@@ -902,8 +935,18 @@ class ProExperience(
                 })
                 exo.addListener(object:Player.Listener {
                     override fun onTracksChanged(tracks:Tracks) { if(!manualTrackChoice)applyLanguagePreferences(exo,tracks) }
+                    override fun onIsPlayingChanged(isPlaying:Boolean){
+                        if(!isPlaying)saveCurrentPosition()
+                    }
                     override fun onPlaybackStateChanged(state:Int) {
+                        if(state==Player.STATE_READY && pendingResumePosition>0L){
+                            val resume=pendingResumePosition
+                            pendingResumePosition=0L
+                            exo.seekTo(resume)
+                        }
                         if(state==Player.STATE_ENDED && playing?.id==item.id) {
+                            watchLibrary.markFinished(playParentType,playParentId)
+                            playParentId=""
                             if(item.type=="episode" && episodeIndex+1<episodeQueue.size)playAdjacentEpisode(1)
                             else if(item.type=="episode"||item.type=="vod")fullscreen?.dismiss()
                         }
@@ -1281,6 +1324,10 @@ class ProExperience(
                 override fun run(){
                     if(fullscreen!=dialog)return
                     val p=player
+                    if(p!=null && p.isPlaying && SystemClock.elapsedRealtime()-lastResumeSave>5000L){
+                        saveCurrentPosition()
+                        lastResumeSave=SystemClock.elapsedRealtime()
+                    }
                     val d=p?.duration?:0L
                     seek.isEnabled=d>0
                     if(d>0 && !dragging)seek.progress=(1000L*(p?.currentPosition?:0L)/d).toInt().coerceIn(0,1000)
@@ -1339,11 +1386,12 @@ class ProExperience(
             hide?.let{uiHandler.removeCallbacks(it)}
             ticker?.let{uiHandler.removeCallbacks(it)}
             ticker=null
+            saveCurrentPosition()
             video.player=null
             fullscreenView=null
             fullscreen=null
             if(live)preview?.player=player
-            else {player?.release();player=null;playing=null}
+            else {player?.release();player=null;playing=null;playParentId=""}
         }
         fullscreen=dialog
         dialog.show()
@@ -2238,7 +2286,10 @@ class ProExperience(
                     }
                 }
                 val result=HashMap<String,IptvListing>()
-                for(type in listOf("live","vod","series"))result[type]=IptvData.read(activity,server,user,type)
+                for(type in listOf("live","vod","series")){
+                    result[type]=IptvData.read(activity,server,user,type)
+                    if(type!="live")watchLibrary.registerListing(type,result[type]?.items?:emptyList())
+                }
                 activity.runOnUiThread{
                     cache.putAll(result);refreshing=false
                     invalidateHomeCounts()
