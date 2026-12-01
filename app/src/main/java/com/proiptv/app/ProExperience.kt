@@ -1238,42 +1238,88 @@ class ProExperience(
     private fun networkTest() {
         currentSection="speed"
         val (root,right)=settingsShell("speed")
-        val scroll=ScrollView(activity)
-        val panel=col(14)
+        val scroll=ScrollView(activity).apply{isFillViewport=true;isVerticalScrollBarEnabled=false}
+        val panel=col(9)
         scroll.addView(panel)
         right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        val speed=label("0.0 Mbps",32f,true,VIOLET).apply{gravity=Gravity.CENTER}
-        panel.addView(label(loc("İNDİRME HIZI","DOWNLOAD SPEED"),17f,true).apply{gravity=Gravity.CENTER})
+        panel.addView(label(loc("İNTERNET HIZ TESTİ","INTERNET SPEED TEST"),
+            22f,true,0xFFD8B4FE.toInt()).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(34)))
+        val speed=label("0.0 Mbps",34f,true,0xFFDBA7FF.toInt()).apply{
+            gravity=Gravity.CENTER
+        }
         val gauge=object:View(activity) {
             var fraction=0f
-            val brush=Paint(3).apply{strokeWidth=dp(18).toFloat();style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
-            override fun onDraw(canvas:android.graphics.Canvas) {
+            private val brush=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+            private val letters=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+                color=WHITE;textAlign=Paint.Align.CENTER;textSize=dp(13).toFloat()
+            }
+            override fun onDraw(canvas:Canvas) {
                 super.onDraw(canvas)
-                val size=width.coerceAtMost(height).toFloat()
-                val radius=(size*0.42f)
-                val rect=RectF(width/2f-radius,height/2f-radius,width/2f+radius,height/2f+radius)
-                brush.color=0xFF312343.toInt()
-                canvas.drawArc(rect,140f,260f,false,brush)
-                brush.color=VIOLET
-                canvas.drawArc(rect,140f,260f*fraction.coerceIn(0f,1f),false,brush)
+                val cx=width/2f
+                val cy=height*.86f
+                val radius=kotlin.math.min(width*.36f,height*.71f)
+                val rect=RectF(cx-radius,cy-radius,cx+radius,cy+radius)
+                brush.strokeWidth=dp(17).toFloat()
+                brush.color=0xFF302044.toInt()
+                canvas.drawArc(rect,155f,230f,false,brush)
+                brush.strokeWidth=dp(15).toFloat()
+                for(i in 0..35){
+                    val start=155f+230f*i/36f
+                    brush.color=if(i/36f<=fraction)0xFFCC50FF.toInt() else 0xFF49325E.toInt()
+                    canvas.drawArc(rect,start,4.3f,false,brush)
+                }
+                for((i,t) in listOf("0","10","25","50","100","250","500").withIndex()){
+                    val angle=Math.toRadians((155.0+230.0*i/6.0))
+                    val inner=radius*.73f
+                    canvas.drawText(t,(cx+inner*kotlin.math.cos(angle)).toFloat(),
+                        (cy+inner*kotlin.math.sin(angle)+dp(4)).toFloat(),letters)
+                }
+                val angle=Math.toRadians((155.0+230.0*fraction.toDouble()))
+                val needle=radius*.82f
+                brush.color=0xFFEFC6FF.toInt()
+                brush.strokeWidth=dp(4).toFloat()
+                canvas.drawLine(cx,cy,(cx+needle*kotlin.math.cos(angle)).toFloat(),
+                    (cy+needle*kotlin.math.sin(angle)).toFloat(),brush)
+                brush.style=Paint.Style.FILL
+                canvas.drawCircle(cx,cy,dp(7).toFloat(),brush)
+                brush.style=Paint.Style.STROKE
             }
         }
-        panel.addView(gauge,LinearLayout.LayoutParams(-1,dp(170)))
-        panel.addView(speed)
-        val upload=label(loc("Yükleme: —","Upload: —"),17f,true)
-        val ping=label("Ping: —",17f,true)
-        panel.addView(upload)
-        panel.addView(ping)
-        space(panel,10)
-        panel.addView(label(loc("IPTV SUNUCU BAĞLANTISI","IPTV SERVER CONNECTION"),17f,true))
-        val serverState=label(loc("Henüz test edilmedi","Not tested yet"),15f,false,SOFT)
-        panel.addView(serverState)
-        val result=label("",13f,false,SOFT)
-        panel.addView(result)
-        val start=button(loc("▶ HIZ TESTİNİ BAŞLAT","▶ START SPEED TEST"),true){}
-        panel.addView(start,LinearLayout.LayoutParams(-1,dp(54)))
+        panel.addView(gauge,LinearLayout.LayoutParams(-1,dp(246)))
+        panel.addView(label(loc("İNDİRME HIZI","DOWNLOAD SPEED"),16f,true).apply{
+            gravity=Gravity.CENTER
+        },LinearLayout.LayoutParams(-1,dp(26)))
+        panel.addView(speed,LinearLayout.LayoutParams(-1,dp(47)))
+        space(panel,9)
+        val metrics=row()
+        val upload=label(loc("Yükleme: —","Upload: —"),18f,true).apply{
+            gravity=Gravity.CENTER
+            background=bg(0xFF39214F.toInt(),12f)
+        }
+        val ping=label("Ping: —",18f,true).apply{
+            gravity=Gravity.CENTER
+            background=bg(0xFF39214F.toInt(),12f)
+        }
+        metrics.addView(upload,LinearLayout.LayoutParams(0,dp(65),1f).apply{rightMargin=dp(7)})
+        metrics.addView(ping,LinearLayout.LayoutParams(0,dp(65),1f).apply{leftMargin=dp(7)})
+        panel.addView(metrics)
+        space(panel,12)
+        val serverPanel=col(7).apply{background=bg(0xFF261638.toInt(),12f)}
+        serverPanel.addView(label(loc("IPTV SUNUCU BAĞLANTISI","IPTV SERVER CONNECTION"),
+            16f,true,0xFFE0BDFF.toInt()))
+        val serverBar=row()
+        val serverState=label(loc("Henüz test edilmedi","Not tested yet"),14f,false,SOFT)
+        serverBar.addView(serverState,LinearLayout.LayoutParams(0,dp(42),1f))
         val serverButton=button(loc("Sunucuyu Test Et","Test Server")){}
-        panel.addView(serverButton,LinearLayout.LayoutParams(-1,dp(50)))
+        serverBar.addView(serverButton,LinearLayout.LayoutParams(dp(165),dp(43)))
+        serverPanel.addView(serverBar)
+        panel.addView(serverPanel)
+        space(panel,12)
+        val start=button(loc("▶ HIZ TESTİNİ BAŞLAT","▶ START SPEED TEST"),true){}
+        panel.addView(start,LinearLayout.LayoutParams(-1,dp(58)))
+        val result=label("",13f,false,SOFT).apply{gravity=Gravity.CENTER}
+        panel.addView(result,LinearLayout.LayoutParams(-1,dp(32)))
         var running=false
         fun testServer(){
             if(running)return
