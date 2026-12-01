@@ -17,6 +17,8 @@ import java.util.Locale
 import java.net.URL
 import java.net.HttpURLConnection
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Canvas
 import android.graphics.RectF
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -134,6 +136,110 @@ class ProExperience(
         else setImageResource(android.R.drawable.ic_media_play)
         layoutParams=LinearLayout.LayoutParams(dp(width),dp(height))
     }
+    private fun vectorIcon(kind:String,size:Int=48):View=object:View(activity){
+        private val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=0xFFE9D8FF.toInt()
+            strokeWidth=3.8f
+            style=Paint.Style.STROKE
+            strokeCap=Paint.Cap.ROUND
+            strokeJoin=Paint.Join.ROUND
+        }
+        override fun onDraw(canvas:Canvas){
+            super.onDraw(canvas)
+            canvas.save()
+            val side=kotlin.math.min(width,height).toFloat()
+            canvas.translate((width-side)/2f,(height-side)/2f)
+            canvas.scale(side/100f,side/100f)
+            when(kind){
+                "live","logo"->{
+                    canvas.drawRoundRect(16f,24f,84f,79f,10f,10f,pen)
+                    canvas.drawLine(42f,24f,32f,12f,pen)
+                    canvas.drawLine(58f,24f,68f,12f,pen)
+                    pen.style=Paint.Style.FILL
+                    val p=Path().apply{moveTo(44f,39f);lineTo(44f,66f);lineTo(65f,52f);close()}
+                    canvas.drawPath(p,pen)
+                    pen.style=Paint.Style.STROKE
+                }
+                "vod"->{
+                    canvas.drawRoundRect(17f,38f,83f,77f,5f,5f,pen)
+                    canvas.save();canvas.rotate(-17f,48f,30f)
+                    canvas.drawRoundRect(15f,20f,82f,37f,3f,3f,pen)
+                    for(i in 0..3)canvas.drawLine(22f+i*17f,20f,31f+i*17f,37f,pen)
+                    canvas.restore()
+                    pen.style=Paint.Style.FILL
+                    val p=Path().apply{moveTo(42f,46f);lineTo(42f,68f);lineTo(62f,57f);close()}
+                    canvas.drawPath(p,pen);pen.style=Paint.Style.STROKE
+                }
+                "series"->{
+                    canvas.drawRoundRect(15f,22f,85f,78f,6f,6f,pen)
+                    canvas.drawLine(28f,23f,28f,77f,pen)
+                    canvas.drawLine(72f,23f,72f,77f,pen)
+                    for(i in 0..3){
+                        val y=29f+i*13f
+                        canvas.drawLine(17f,y,27f,y,pen);canvas.drawLine(73f,y,83f,y,pen)
+                    }
+                    pen.style=Paint.Style.FILL
+                    val p=Path().apply{moveTo(43f,37f);lineTo(43f,64f);lineTo(63f,51f);close()}
+                    canvas.drawPath(p,pen);pen.style=Paint.Style.STROKE
+                }
+                "refresh"->{
+                    canvas.drawArc(22f,22f,78f,78f,35f,270f,false,pen)
+                    canvas.drawLine(71f,20f,79f,27f,pen)
+                    canvas.drawLine(79f,27f,69f,37f,pen)
+                }
+                "settings"->{
+                    canvas.drawCircle(50f,50f,21f,pen);canvas.drawCircle(50f,50f,8f,pen)
+                    for(i in 0..7){
+                        val angle=i*Math.PI/4
+                        canvas.drawLine((50+25*kotlin.math.cos(angle)).toFloat(),
+                            (50+25*kotlin.math.sin(angle)).toFloat(),
+                            (50+35*kotlin.math.cos(angle)).toFloat(),
+                            (50+35*kotlin.math.sin(angle)).toFloat(),pen)
+                    }
+                }
+                "power"->{
+                    canvas.drawArc(22f,22f,78f,78f,-55f,290f,false,pen)
+                    canvas.drawLine(50f,13f,50f,50f,pen)
+                }
+                "back"->{
+                    canvas.drawLine(70f,50f,28f,50f,pen)
+                    canvas.drawLine(28f,50f,46f,32f,pen)
+                    canvas.drawLine(28f,50f,46f,68f,pen)
+                }
+                "home"->{
+                    val p=Path().apply{
+                        moveTo(16f,47f);lineTo(50f,20f);lineTo(84f,47f)
+                        moveTo(27f,43f);lineTo(27f,79f);lineTo(73f,79f);lineTo(73f,43f)
+                    }
+                    canvas.drawPath(p,pen)
+                }
+            }
+            canvas.restore()
+        }
+    }.apply { contentDescription=kind;isFocusable=false }
+
+    private fun topIconButton(kind:String,action:()->Unit):View {
+        val box=FrameLayout(activity).apply{
+            isFocusable=true
+            isClickable=true
+            setOnClickListener{action()}
+            setPadding(dp(10),dp(9),dp(10),dp(9))
+        }
+        fun paint(active:Boolean){
+            box.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(if(active)0xFF673196.toInt() else 0xFF33204B.toInt(),
+                    0xFF170F2A.toInt())).apply{
+                cornerRadius=dp(12).toFloat()
+                setStroke(dp(if(active)2 else 1),
+                    if(active)0xFFDBAAFF.toInt() else 0xFF8758B2.toInt())
+            }
+        }
+        box.addView(vectorIcon(kind),FrameLayout.LayoutParams(-1,-1))
+        box.setOnFocusChangeListener{_,active->paint(active)}
+        paint(false)
+        return box
+    }
+
     private fun premiumGradient():GradientDrawable=
         GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF25103E.toInt(),0xFF120B22.toInt(),NIGHT)).apply{
@@ -155,10 +261,10 @@ class ProExperience(
             }
             tile.elevation=dp(if(focused)12 else 4).toFloat()
         }
-        tile.addView(label(symbol,46f,true,0xFFCE9BFF.toInt()).apply{gravity=Gravity.CENTER},
-            LinearLayout.LayoutParams(-1,0,1f))
-        tile.addView(label(actionTitle,20f,true).apply{gravity=Gravity.CENTER},
-            LinearLayout.LayoutParams(-1,dp(50)))
+        tile.addView(vectorIcon(symbol),
+            LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(27);bottomMargin=dp(7) })
+        tile.addView(label(actionTitle,24f,true).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(75)))
         tile.setOnFocusChangeListener{_,focused->paint(focused)}
         tile.setOnClickListener{doClick()}
         paint(false)
@@ -167,14 +273,14 @@ class ProExperience(
 
     private fun brandedTop(home:Boolean=false):LinearLayout {
         val top=row()
-        val mark=label("▣",31f,true,0xFFC084FC.toInt()).apply{gravity=Gravity.CENTER}
+        val mark=vectorIcon("logo")
         top.addView(mark,LinearLayout.LayoutParams(dp(49),dp(58)))
         val brand=col(0)
         brand.addView(label("PRO IPTV",25f,true),LinearLayout.LayoutParams(-1,dp(35)))
         brand.addView(label("PURPLE PREMIUM",10f,true,0xFFC9A7DE.toInt()))
         top.addView(brand,LinearLayout.LayoutParams(0,dp(58),1f))
         fun action(icon:String,callback:()->Unit) {
-            val btn=button(icon,false,callback)
+            val btn=topIconButton(when(icon){"⟳"->"refresh";"⚙"->"settings";"⏻"->"power";"⌂"->"home";else->"back"},callback)
             val p=LinearLayout.LayoutParams(dp(56),dp(50)).apply { leftMargin=dp(9) }
             top.addView(btn,p)
         }
@@ -204,12 +310,12 @@ class ProExperience(
         val root=col(13).apply{background=premiumGradient()}
         root.addView(brandedTop(true))
         val content=col(7).apply{gravity=Gravity.CENTER}
-        space(content,6)
+        content.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
         val tiles=row().apply{gravity=Gravity.CENTER}
         listOf(
-            Triple("live",loc("CANLI TV","LIVE TV"),"▣"),
-            Triple("vod",loc("FİLMLER","MOVIES"),"▶"),
-            Triple("series",loc("DİZİLER","SERIES"),"▤")
+            Triple("live",loc("CANLI TV","LIVE TV"),"live"),
+            Triple("vod",loc("FİLMLER","MOVIES"),"vod"),
+            Triple("series",loc("DİZİLER","SERIES"),"series")
         ).forEach{(type,title,icon)->
             val tile=premiumTile(title,icon) {
                 stopPlayback();selectedCategory="";searchTerm="";displayCount=60
@@ -219,7 +325,9 @@ class ProExperience(
                 leftMargin=dp(7);rightMargin=dp(7)
             })
         }
-        content.addView(tiles,LinearLayout.LayoutParams(-1,0,1f))
+        val tileHeight=kotlin.math.min(dp(300),(activity.resources.displayMetrics.heightPixels*0.47f).toInt())
+        content.addView(tiles,LinearLayout.LayoutParams(-1,tileHeight))
+        content.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
         space(content,14)
         val information=row().apply{
             background=bg(0xC71A112C.toInt(),11f)
@@ -1080,8 +1188,8 @@ class ProExperience(
                     4->networkTest()
                 }
             }
-            side.addView(option,LinearLayout.LayoutParams(-1,0,1f).apply{
-                topMargin=dp(3);bottomMargin=dp(3)
+            side.addView(option,LinearLayout.LayoutParams(-1,dp(73)).apply{
+                topMargin=dp(4);bottomMargin=dp(4)
             })
         }
         layout.addView(side,LinearLayout.LayoutParams(0,-1,0.26f))
