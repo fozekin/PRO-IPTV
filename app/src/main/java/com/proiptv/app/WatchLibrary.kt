@@ -35,21 +35,59 @@ class WatchLibrary(context:Context,server:String,user:String) {
     fun continueItems(type:String,available:List<IptvItem>):List<IptvItem> =
         available.mapNotNull{item->position(type,item.id)?.let{item to it.updated}}
             .sortedByDescending{it.second}.map{it.first}
+    // Keep the first discovery time so refreshing does not extend the 30-day window.
+    private val monthMs=30L*24L*60L*60L*1000L
+    private fun discoveries(type:String):JSONObject=try{
+        JSONObject(prefs.getString("new_dates_$type","{}")?:"{}")
+    }catch(_:Exception){JSONObject()}
     fun newItems(type:String,available:List<IptvItem>):List<IptvItem>{
-        val newest=prefs.getStringSet("new_$type",emptySet())?:emptySet()
-        return available.filter{it.id in newest}
+        val dates=discoveries(type)
+        val now=System.currentTimeMillis()
+        return available.mapNotNull{item->
+            val whenFound=dates.optLong(item.id,0L)
+            if(whenFound>0L && whenFound<=now && now-whenFound<monthMs)
+                item to whenFound else null
+        }.sortedByDescending{it.second}.map{it.first}
+    }
+    fun isNew(type:String,id:String):Boolean {
+        val found=discoveries(type).optLong(id,0L)
+        val now=System.currentTimeMillis()
+        return found>0L && found<=now && now-found<monthMs
     }
     fun registerListing(type:String,items:List<IptvItem>){
-        if(type !in listOf("vod","series"))return
+        if(type !in listOf("vod","series") || items.isEmpty())return
+        val now=System.currentTimeMillis()
         val present=items.mapTo(HashSet()){it.id}
-        val old=prefs.getStringSet("seen_$type",null)
-        val new=if(old==null)emptySet() else present-old
+        val previouslySeen=prefs.getStringSet("seen_$type",null)
+        val dates=discoveries(type)
+        // Migrate the old "new" set once without falsely marking the full archive as new.
+        if(!prefs.contains("new_dates_$type")){
+            for(id in prefs.getStringSet("new_$type",emptySet())?:emptySet()){
+                if(id in present && !dates.has(id))dates.put(id,now)
+            }
+        }
+        if(previouslySeen!=null){
+            for(id in present){
+                if(id !in previouslySeen && !dates.has(id))dates.put(id,now)
+            }
+        }
+        val oldKeys=ArrayList<String>()
+        val keys=dates.keys()
+        while(keys.hasNext()){
+            val id=keys.next()
+            val found=dates.optLong(id,0L)
+            if(id !in present || found<=0L || found>now || now-found>=monthMs)
+                oldKeys.add(id)
+        }
+        for(id in oldKeys)dates.remove(id)
         prefs.edit().putStringSet("seen_$type",present)
-            .putStringSet("new_$type",new).apply()
+            .putString("new_dates_$type",dates.toString())
+            .remove("new_$type").apply()
     }
     fun ensureBaseline(type:String,items:List<IptvItem>){
         if(type !in listOf("vod","series") || items.isEmpty() || prefs.contains("seen_$type"))return
         prefs.edit().putStringSet("seen_$type",items.mapTo(HashSet()){it.id})
-            .putStringSet("new_$type",emptySet()).apply()
+            .putString("new_dates_$type","{}").apply()
     }
+
 }
