@@ -13,6 +13,9 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.KeyEvent
+import android.os.Handler
+import android.os.Looper
 import android.widget.*
 import com.bumptech.glide.Glide
 import androidx.media3.common.MediaItem
@@ -45,6 +48,14 @@ class ProExperience(
     private var returnType="live"
     private var lastCategoryType="live"
     private var closing=false
+    private var selectedLiveId=""
+    private var lastLiveTapId=""
+    private var lastLiveTapTime=0L
+    private var episodeQueue:List<IptvItem> = emptyList()
+    private var episodeIndex=-1
+    private var fullscreenView:PlayerView?=null
+    private val uiHandler=Handler(Looper.getMainLooper())
+    private var ticker:Runnable?=null
     private var selectedCategory=""
     private var searchTerm=""
     private var displayCount=60
@@ -120,7 +131,7 @@ class ProExperience(
             val tile=col(8).apply{background=bg(SURFACE,15f);gravity=Gravity.CENTER;isFocusable=true}
             tile.addView(label(icon,34f,true,VIOLET).apply{gravity=Gravity.CENTER})
             tile.addView(label(title,15f,true).apply{gravity=Gravity.CENTER})
-            tile.setOnClickListener{stopPlayback();selectedCategory="";searchTerm="";displayCount=60;showCategories(type)}
+            tile.setOnClickListener{stopPlayback();selectedCategory="";searchTerm="";displayCount=60;if(type=="live")showCategories(type) else showCatalog(type)}
             val p=LinearLayout.LayoutParams(0,-1,1f);p.setMargins(dp(5),0,dp(5),0)
             row.addView(tile,p)
         }
@@ -142,10 +153,13 @@ class ProExperience(
     }
 
     private fun stopPlayback() {
+        ticker?.let{uiHandler.removeCallbacks(it)}
+        ticker=null
         preview?.player=null
         preview=null
         fullscreen?.dismiss()
         fullscreen=null
+        fullscreenView=null
         player?.stop()
         player?.release()
         player=null
@@ -182,7 +196,9 @@ class ProExperience(
         else->loc("Diziler","Series")
     }
     fun showCategories(type:String) {
-        stopPlayback()
+        if(type!="live")stopPlayback()
+        preview?.player=null
+        preview=null
         lastCategoryType=type
         currentSection="categories"
         selectedCategory=""
@@ -218,7 +234,8 @@ class ProExperience(
     }
 
     private fun showLiveChannels() {
-        stopPlayback()
+        preview?.player=null
+        preview=null
         currentSection="live"
         val listing=cache["live"]?:IptvListing(emptyList(),emptyList())
         val root=base(sectionTitle("live"))
@@ -260,6 +277,7 @@ class ProExperience(
         space(right,8)
         val view=PlayerView(activity).apply{useController=true;setBackgroundColor(Color.BLACK)}
         preview=view
+        view.player=player
         right.addView(view,LinearLayout.LayoutParams(-1,0,1f))
         right.addView(button(loc("⛶ TAM EKRAN","⛶ FULLSCREEN")){fullScreen()},
             LinearLayout.LayoutParams(-1,dp(50)))
@@ -301,7 +319,7 @@ class ProExperience(
         activity.setContentView(root)
     }
     fun showCatalog(type:String) {
-        stopPlayback()
+        if(type=="live")stopPlayback()
         currentSection=type
         lastCategoryType=type
         val title=when(type){"live"->loc("Canlı TV","Live TV");"vod"->loc("Filmler","Movies");else->loc("Diziler","Series")}
@@ -334,7 +352,7 @@ class ProExperience(
         right.addView(controls)
         space(right,5)
         val previewColumn=col(3)
-        right.addView(previewColumn)
+        if(type=="live")right.addView(previewColumn)
         val gridScroll=ScrollView(activity)
         val gridColumn=col(2)
         gridScroll.addView(gridColumn)
@@ -374,16 +392,17 @@ class ProExperience(
                 (selectedCategory.isBlank() || it.category==selectedCategory) &&
                     it.name.contains(searchTerm,true)
             }.let { if(sortAlphabetically)it.sortedBy{x->x.name.lowercase()}else it }
-            val cols=if(activity.resources.configuration.orientation==2)4 else 2
-            val grid=android.widget.GridLayout(activity).apply{columnCount=cols}
-            filtered.take(displayCount).forEachIndexed { index, item->
-                val p=android.widget.GridLayout.LayoutParams(
-                    android.widget.GridLayout.spec(index/cols),
-                    android.widget.GridLayout.spec(index%cols,1f)
-                ).apply{width=0;height=-2;setMargins(dp(3),dp(3),dp(3),dp(3))}
-                grid.addView(card(item),p)
+            val cols=if(activity.resources.configuration.orientation==2)5 else 3
+            filtered.take(displayCount).chunked(cols).forEach { group ->
+                val line=row()
+                group.forEach{item->
+                    val params=LinearLayout.LayoutParams(0,dp(if(cols==5)178 else 205),1f)
+                    params.setMargins(dp(3),dp(3),dp(3),dp(3))
+                    line.addView(card(item),params)
+                }
+                repeat(cols-group.size){line.addView(View(activity),LinearLayout.LayoutParams(0,1,1f))}
+                gridColumn.addView(line)
             }
-            gridColumn.addView(grid)
             if(filtered.size>displayCount)gridColumn.addView(button(loc("Daha fazla göster","Show more")){
                 displayCount+=60;drawGrid()
             },LinearLayout.LayoutParams(-1,dp(45)))
@@ -409,10 +428,7 @@ class ProExperience(
         })
         drawGrid()
         activity.setContentView(root)
-        if(playing!=null && preview!=null) {
-            // Playing stream stays alive when changing categories.
-            showPreview(playing!!)
-        }
+
     }
     private var sortAlphabetically=false
     private var renderGrid:()->Unit={}
@@ -420,6 +436,7 @@ class ProExperience(
     private fun detail(item:IptvItem) {
         returnType=item.type
         currentSection="detail"
+        stopPlayback()
         val root=base(item.name)
         val scroll=ScrollView(activity)
         val body=col(12)
@@ -551,7 +568,8 @@ class ProExperience(
                     // Keep a playing stream uninterrupted; refresh current catalog only when idle.
                     if(playing==null) {
                         if(currentSection=="home") home()
-                        else if(currentSection in listOf("live","vod","series")) showCatalog(currentSection)
+                        else if(currentSection=="live")showLiveChannels()
+                        else if(currentSection in listOf("vod","series"))showCatalog(currentSection)
                     }
                 }
             }catch(e:Exception){
@@ -567,7 +585,8 @@ class ProExperience(
             "detail" -> {stopPlayback();showCatalog(returnType)}
             "categories" -> navigateHome()
             "home" -> confirmExit()
-            "live", "vod", "series" -> {stopPlayback();showCategories(currentSection)}
+            "live" -> showCategories("live")
+            "vod", "series" -> navigateHome()
             else -> navigateHome()
         }
     }
