@@ -1,6 +1,8 @@
 package com.proiptv.app
 
 import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -127,6 +129,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun profileAvatar(): View = object: View(this) {
+        private val brush=Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas:Canvas) {
+            super.onDraw(canvas)
+            val s=kotlin.math.min(width,height).toFloat()
+            canvas.save()
+            canvas.translate((width-s)/2,(height-s)/2)
+            brush.style=Paint.Style.FILL
+            brush.color=0xFF67309A.toInt()
+            canvas.drawCircle(s*.5f,s*.5f,s*.47f,brush)
+            brush.color=0xFFE5BCFF.toInt()
+            canvas.drawCircle(s*.5f,s*.38f,s*.15f,brush)
+            canvas.drawRoundRect(s*.23f,s*.57f,s*.77f,s*.82f,s*.15f,s*.15f,brush)
+            canvas.restore()
+        }
+    }
+
     private fun showEntry() {
         experience?.release()
         experience=null
@@ -135,11 +154,15 @@ class MainActivity : Activity() {
         if(accounts.isEmpty()){showProviderChoice();return}
         if(accounts.size==1){openAccount(accounts.first());return}
         val root=column().apply {
-            setBackgroundColor(BG)
+            background=PremiumBackdrop()
             gravity=Gravity.CENTER
         }
-        root.addView(text("PRO IPTV",32f,TEXT,true).apply { gravity=Gravity.CENTER },
-            LinearLayout.LayoutParams(-1,dp(48)))
+        root.addView(ImageView(this).apply { setImageResource(R.drawable.ic_pro_iptv) },
+            LinearLayout.LayoutParams(dp(100),dp(74)).apply { gravity=Gravity.CENTER })
+        root.addView(text("PRO IPTV",36f,TEXT,true).apply { gravity=Gravity.CENTER },
+            LinearLayout.LayoutParams(-1,dp(44)))
+        root.addView(text("PURPLE PREMIUM",13f,0xFFCC9BFC.toInt(),true).apply { gravity=Gravity.CENTER },
+            LinearLayout.LayoutParams(-1,dp(24)))
         root.addView(text("KULLANICI SEÇİMİ",14f,MUTED).apply { gravity=Gravity.CENTER },
             LinearLayout.LayoutParams(-1,dp(34)))
         spacer(root,22)
@@ -150,31 +173,29 @@ class MainActivity : Activity() {
                 gravity=Gravity.CENTER
                 setPadding(dp(15),dp(12),dp(15),dp(12))
                 isFocusable=true
-                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF472367.toInt(),0xFF191329.toInt())).apply {
-                    cornerRadius=dp(18).toFloat()
-                    setStroke(dp(2),PURPLE)
-                }
+                background=NeonCardDrawable(false)
                 setOnClickListener { openAccount(account) }
             }
-            card.addView(text("◉",35f,0xFFD8B4FE.toInt(),true).apply{gravity=Gravity.CENTER})
+            card.addView(profileAvatar(),LinearLayout.LayoutParams(dp(78),dp(78)))
             card.addView(text(account.username,20f,TEXT,true).apply{gravity=Gravity.CENTER})
             card.addView(text(if(account.server==XTREAMTV_SERVER) "Varsayılan" else "XtreamTV+",13f,MUTED)
                 .apply{gravity=Gravity.CENTER})
             card.setOnFocusChangeListener { _,hasFocus->
-                card.alpha=if(hasFocus)1f else .84f
+                card.background=NeonCardDrawable(hasFocus)
+                card.alpha=1f
                 card.scaleX=if(hasFocus)1.035f else 1f
                 card.scaleY=if(hasFocus)1.035f else 1f
             }
-            cards.addView(card,LinearLayout.LayoutParams(0,dp(175),1f).apply{
+            cards.addView(card,LinearLayout.LayoutParams(0,dp(205),1f).apply{
                 leftMargin=dp(9);rightMargin=dp(9)
             })
         }
-        root.addView(cards,LinearLayout.LayoutParams(-1,dp(175)))
+        root.addView(cards,LinearLayout.LayoutParams(-1,dp(205)))
         spacer(root,22)
         root.addView(button("Hesapları Yönet / Sil") { showAccountManager() },
             LinearLayout.LayoutParams(-1,dp(46)))
         setContentView(root)
+        cards.getChildAt(0)?.requestFocus()
     }
 
     private fun showAccountManager() {
