@@ -5,6 +5,15 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.nio.charset.StandardCharsets
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -38,6 +47,7 @@ class MainActivity : Activity() {
     private var player: ExoPlayer? = null
     private var statusView: TextView? = null
     private var busy = false
+    private val credentialStore by lazy { getSharedPreferences("pro_iptv_credentials", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,8 +138,15 @@ class MainActivity : Activity() {
                 panel.addView(button(account.username + "  •  " + account.server) {
                     accountUser = account.username
                     accountServer = account.server
-                    accountPassword = ""
-                    showForm()
+                    val savedPassword = readEncryptedPassword(account)
+                    if (savedPassword.isNullOrBlank()) {
+                        accountPassword = ""
+                        showForm()
+                    } else {
+                        accountPassword = savedPassword
+                        statusView = null
+                        connectAccount(accountServer, accountUser, accountPassword)
+                    }
                 }, LinearLayout.LayoutParams(-1, dp(48)))
                 spacer(panel, 7)
             }
@@ -186,6 +203,13 @@ class MainActivity : Activity() {
         panel.addView(server, LinearLayout.LayoutParams(-1, dp(52)))
         spacer(panel, 17)
         statusView = text("Bağlanmak için üç alanı doldurun.", 13f, MUTED)
+        val rememberPassword = CheckBox(this).apply {
+            text = "Parolayı bu cihazda güvenli kaydet (tek dokunuşla giriş)"
+            setTextColor(MUTED)
+            isChecked = true
+        }
+        panel.addView(rememberPassword, LinearLayout.LayoutParams(-1, -2))
+        spacer(panel, 8)
         val connect = button("BAĞLAN", true) {
             if (busy) return@button
             accountUser = user.text.toString().trim()
@@ -195,41 +219,20 @@ class MainActivity : Activity() {
                 statusView?.text = "Lütfen kullanıcı adı, parola ve adresi doldurun."
                 return@button
             }
-            busy = true
-            statusView?.text = "Hesap kontrol ediliyor..."
-            Thread {
-                try {
-                    val normalized = normalizeServer(accountServer)
-                    val channels = retrieveChannels(normalized, accountUser, accountPassword)
-                    runOnUiThread {
-                        busy = false
-                        accountServer = normalized
-                        if (accounts.none { it.username == accountUser && it.server == accountServer }) {
-                            accounts.add(Account(accountUser, accountServer))
-                            saveAccounts()
-                        }
-                        showChannels(channels)
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        busy = false
-                        statusView?.text = e.message ?: "Bağlantı kurulamadı."
-                    }
-                }
-            }.start()
+            connectAccount(accountServer, accountUser, accountPassword, rememberPassword.isChecked)
         }
         panel.addView(connect, LinearLayout.LayoutParams(-1, dp(52)))
         spacer(panel, 12)
         panel.addView(statusView)
         spacer(panel, 9)
-        panel.addView(text("Başarılı bağlantıdan sonra kullanıcı adı ve adres saklanır. Parola saklanmaz.", 12f, MUTED))
+        panel.addView(text("Parola kaydetme seçiliyse parola Android Keystore ile şifrelenir; seçili değilse saklanmaz.", 12f, MUTED))
         if (accounts.isNotEmpty()) {
             spacer(panel, 12)
             panel.addView(button("Kullanıcı listesine dön") { showEntry() },
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.5.1", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.5.2", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -287,6 +290,92 @@ class MainActivity : Activity() {
             statusView?.text = "Oynatılıyor: ${channel.name}"
         }
         setContentView(root)
+    }
+
+    private fun connectAccount(server: String, username: String, password: String, savePassword: Boolean = false) {
+        if (busy) return
+        busy = true
+        statusView?.text = "Hesap kontrol ediliyor..."
+        Thread {
+            try {
+                val normalized = normalizeServer(server)
+                val channels = retrieveChannels(normalized, username, password)
+                runOnUiThread {
+                    busy = false
+                    accountServer = normalized
+                    accountUser = username
+                    accountPassword = password
+                    val profile = Account(username, normalized)
+                    if (accounts.none { it == profile }) {
+                        accounts.add(profile)
+                        saveAccounts()
+                    }
+                    if (savePassword) {
+                        try { writeEncryptedPassword(profile, password) }
+                        catch (_: Exception) {
+                            Toast.makeText(this, "Parola güvenli kaydedilemedi; sonraki girişte yeniden istenecek.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    showChannels(channels)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    busy = false
+                    statusView?.text = e.message ?: "Bağlantı kurulamadı."
+                    if (statusView == null) showForm()
+                }
+            }
+        }.start()
+    }
+
+    private fun passwordKey(account: Account): String =
+        android.util.Base64.encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(
+                (account.username + ":" + account.server).toByteArray(StandardCharsets.UTF_8)
+            ), Base64.NO_WRAP
+        )
+
+    private fun secureKey(): SecretKey {
+        val alias = "pro_iptv_local_password_key"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun writeEncryptedPassword(account: Account, password: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secureKey())
+        val encrypted = cipher.doFinal(password.toByteArray(StandardCharsets.UTF_8))
+        val payload = cipher.iv + encrypted
+        credentialStore.edit().putString(
+            passwordKey(account), Base64.encodeToString(payload, Base64.NO_WRAP)
+        ).apply()
+    }
+
+    private fun readEncryptedPassword(account: Account): String? {
+        val raw = credentialStore.getString(passwordKey(account), null) ?: return null
+        return try {
+            val payload = Base64.decode(raw, Base64.NO_WRAP)
+            if (payload.size <= 12) return null
+            val iv = payload.copyOfRange(0, 12)
+            val ciphertext = payload.copyOfRange(12, payload.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secureKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+        } catch (_: Exception) {
+            credentialStore.edit().remove(passwordKey(account)).apply()
+            null
+        }
     }
 
     private fun loadAccounts(): List<Account> = try {
