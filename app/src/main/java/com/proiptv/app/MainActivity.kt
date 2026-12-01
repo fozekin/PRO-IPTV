@@ -491,7 +491,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v1.0.5", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v1.0.6", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -571,7 +571,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v1.0.5", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v1.0.6", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
