@@ -93,6 +93,12 @@ class ProExperience(
     private var currentVideoFormat="fit"
     private val visibility=ContentRules(activity,server,user)
     private val subtitles=SubtitlePrefs(activity)
+    private var playbackSubtitleColor:Int?=null
+    private var playbackSubtitleSize:Int?=null
+    private fun applyPlaybackSubtitles(){
+        fullscreenView?.let{subtitles.apply(it,playbackSubtitleColor,playbackSubtitleSize)}
+        preview?.let{subtitles.apply(it,playbackSubtitleColor,playbackSubtitleSize)}
+    }
     private var homeView:View?=null
     private var updateHomeClock:(()->Unit)?=null
     private var countGeneration=0
@@ -454,6 +460,8 @@ class ProExperience(
     }
 
     private fun stopPlayback() {
+        playbackSubtitleColor=null
+        playbackSubtitleSize=null
         ticker?.let{uiHandler.removeCallbacks(it)}
         ticker=null
         preview?.player=null
@@ -589,7 +597,7 @@ class ProExperience(
         right.addView(label(loc("Canlı Önizleme","Live Preview"),16f,true))
         space(right,8)
         val view=PlayerView(activity).apply{useController=true;setBackgroundColor(Color.BLACK)}
-        subtitles.apply(view)
+        subtitles.apply(view,playbackSubtitleColor,playbackSubtitleSize)
         preview=view
         view.player=player
         right.addView(view,LinearLayout.LayoutParams(-1,0,1f))
@@ -715,7 +723,7 @@ class ProExperience(
             top.addView(button("⛶"){fullScreen()},LinearLayout.LayoutParams(dp(55),dp(40)))
             previewColumn.addView(top)
             preview=PlayerView(activity).apply{useController=true}
-            preview?.let{subtitles.apply(it)}
+            preview?.let{subtitles.apply(it,playbackSubtitleColor,playbackSubtitleSize)}
             previewColumn.addView(preview,LinearLayout.LayoutParams(-1,dp(164)))
             preview?.setOnClickListener{fullScreen()}
             preview?.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
@@ -970,6 +978,76 @@ class ProExperience(
         dlg.window?.setLayout(dp(520).coerceAtMost(activity.resources.displayMetrics.widthPixels-dp(32)),-2)
     }
 
+    private fun quickSubtitleDialog(after:()->Unit){
+        val dlg=Dialog(activity)
+        val panel=col(9).apply{background=bg(0xF01C1132.toInt(),16f)}
+        panel.addView(label(loc("ALTYAZI HIZLI AYARLAR","QUICK SUBTITLE SETTINGS"),
+            19f,true,0xFFE6C2FF.toInt()))
+        panel.addView(label(loc("Değişiklikler videoyu durdurmadan uygulanır.",
+            "Changes apply without pausing playback."),12f,false,SOFT))
+        space(panel,6)
+        val example=label(loc("Altyazı önizlemesi","Subtitle preview"),19f,true).apply{
+            gravity=Gravity.CENTER
+            background=bg(0xD4000000.toInt(),8f)
+        }
+        panel.addView(example,LinearLayout.LayoutParams(-1,dp(56)))
+        var chosenColor=playbackSubtitleColor?:subtitles.foreground
+        var chosenSize=playbackSubtitleSize?:subtitles.size
+        fun update(){
+            example.setTextColor(chosenColor)
+            example.textSize=listOf(14f,19f,25f,31f)[chosenSize]
+            playbackSubtitleColor=chosenColor
+            playbackSubtitleSize=chosenSize
+            applyPlaybackSubtitles()
+        }
+        panel.addView(label(loc("Yazı Rengi","Text Color"),15f,true))
+        val palette=row()
+        val colors=listOf(Color.WHITE,Color.YELLOW,0xFF70E58B.toInt(),
+            0xFF73BDFF.toInt(),0xFFE7A2FF.toInt())
+        for(color in colors){
+            palette.addView(button("●",chosenColor==color){
+                chosenColor=color;update()
+            }.apply{setTextColor(color)},LinearLayout.LayoutParams(0,dp(46),1f).apply{
+                leftMargin=dp(3)
+            })
+        }
+        panel.addView(palette)
+        space(panel,4)
+        panel.addView(label(loc("Yazı Boyutu","Text Size"),15f,true))
+        val sizes=row()
+        listOf(loc("Küçük","Small"),loc("Normal","Normal"),
+            loc("Büyük","Large"),loc("Çok Büyük","XL")).forEachIndexed{index,title->
+            sizes.addView(button(title,chosenSize==index){
+                chosenSize=index;update()
+            },LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(3)})
+        }
+        panel.addView(sizes)
+        space(panel,4)
+        val actions=row()
+        actions.addView(button(loc("Bu Video İçin","This Video"),true){
+            update();dlg.dismiss()
+        },LinearLayout.LayoutParams(0,dp(48),1f))
+        actions.addView(button(loc("Varsayılan Kaydet","Save Default"),true){
+            subtitles.foreground=chosenColor
+            subtitles.size=chosenSize
+            playbackSubtitleColor=null
+            playbackSubtitleSize=null
+            applyPlaybackSubtitles()
+            dlg.dismiss()
+            Toast.makeText(activity,loc("Varsayılan altyazı kaydedildi",
+                "Default subtitle style saved"),Toast.LENGTH_SHORT).show()
+        },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(5)})
+        panel.addView(actions)
+        panel.addView(button(loc("Kapat","Close")){dlg.dismiss()},
+            LinearLayout.LayoutParams(-1,dp(40)))
+        update()
+        dlg.setContentView(panel)
+        dlg.setOnDismissListener{after()}
+        dlg.show()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.window?.setLayout(dp(560).coerceAtMost(activity.resources.displayMetrics.widthPixels-dp(28)),-2)
+    }
+
     private fun soundSubtitleMenu(after:()->Unit) {
         val exo=player?:return
         val dlg=Dialog(activity)
@@ -1078,6 +1156,10 @@ class ProExperience(
             }
         }
         render()
+        panel.addView(button(loc("Altyazı Rengi ve Boyutu","Subtitle Color & Size"),true){
+            dlg.dismiss()
+            quickSubtitleDialog(after)
+        },LinearLayout.LayoutParams(-1,dp(44)))
         panel.addView(button(loc("KAPAT","CLOSE")){dlg.dismiss()},
             LinearLayout.LayoutParams(-1,dp(43)))
         dlg.setContentView(panel)
@@ -1139,7 +1221,7 @@ class ProExperience(
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val frame=FrameLayout(activity).apply{setBackgroundColor(Color.BLACK)}
         val video=PlayerView(activity).apply{useController=false;player=exo}
-        subtitles.apply(video)
+        subtitles.apply(video,playbackSubtitleColor,playbackSubtitleSize)
         applyVideoFormat(video)
         fullscreenView=video
         frame.addView(video,FrameLayout.LayoutParams(-1,-1))
@@ -1160,6 +1242,10 @@ class ProExperience(
             reveal()
             soundSubtitleMenu{reveal()}
         },LinearLayout.LayoutParams(dp(160),dp(50)))
+        top.addView(button(loc("Altyazı Stili","Subtitle Style")){
+            reveal()
+            quickSubtitleDialog{reveal()}
+        },LinearLayout.LayoutParams(dp(135),dp(50)))
         top.addView(button("↶ "+loc("Geri","Back")){dialog.dismiss()},
             LinearLayout.LayoutParams(dp(92),dp(50)))
         overlay.addView(top)
