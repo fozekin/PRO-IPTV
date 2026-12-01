@@ -976,7 +976,7 @@ class ProExperience(
                         }
                     val selected=!disabled&&group.isTrackSelected(i)
                     val override=TrackSelectionOverride(group.mediaTrackGroup,listOf(i))
-                    option(name,selected){
+                    option(subtitleColumn,name,selected){
                         manualTrackChoice=true
                         exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
