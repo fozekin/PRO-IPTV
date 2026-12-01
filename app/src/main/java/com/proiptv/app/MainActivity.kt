@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private var accountServer = ""
     private var accountPassword = ""
     private var player: ExoPlayer? = null
+    private var experience: ProExperience? = null
     private var statusView: TextView? = null
     private var busy = false
     private val credentialStore by lazy { getSharedPreferences("pro_iptv_credentials", MODE_PRIVATE) }
@@ -108,6 +109,8 @@ class MainActivity : Activity() {
         }
 
     private fun showEntry() {
+        experience?.release()
+        experience = null
         player?.release()
         player = null
         val scroll = ScrollView(this).apply {
@@ -206,7 +209,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.6.1", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.7.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -367,12 +370,19 @@ class MainActivity : Activity() {
                         saveAccounts()
                     }
                     if (savePassword) {
-                        try { writeEncryptedPassword(profile, password) }
+                        try {
+                            writeEncryptedPassword(profile, password)
+                            IptvData.schedule(this,normalized,username)
+                        }
                         catch (_: Exception) {
                             Toast.makeText(this, "Parola güvenli kaydedilemedi; sonraki girişte yeniden istenecek.", Toast.LENGTH_LONG).show()
                         }
                     }
-                    showChannels(channels)
+                    experience?.release()
+                    experience = ProExperience(this,accountServer,accountUser,accountPassword,
+                        onAccounts = { showEntry() },
+                        onAddAccount = { accountUser = ""; accountServer = ""; accountPassword = ""; showProviderChoice() })
+                    experience?.home()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -503,11 +513,14 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         player?.pause()
+        experience?.pause()
     }
 
     override fun onDestroy() {
         player?.release()
         player = null
+        experience?.release()
+        experience = null
         super.onDestroy()
     }
 }
