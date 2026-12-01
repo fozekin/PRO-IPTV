@@ -282,40 +282,70 @@ class ProExperience(
         right.addView(button(loc("⛶ TAM EKRAN","⛶ FULLSCREEN")){fullScreen()},
             LinearLayout.LayoutParams(-1,dp(50)))
         view.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
+
         var filtered:List<IptvItem> = emptyList()
-        fun updateList() {
-            filtered=listing.items.filter{
-                (selectedCategory.isBlank()||it.category==selectedCategory)
-                && it.name.contains(search.text.toString(),true)
-            }
-            list.adapter=object:ArrayAdapter<IptvItem>(activity,android.R.layout.simple_list_item_1,filtered) {
-                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
-                    val item=getItem(position)!!
-                    val r=row().apply{setPadding(dp(8),dp(5),dp(8),dp(5))}
-                    r.addView(label((position+1).toString(),13f,false,SOFT),LinearLayout.LayoutParams(dp(36),dp(45)))
-                    r.addView(image(item.image,48,43),LinearLayout.LayoutParams(dp(48),dp(43)))
-                    r.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(48),1f))
-                    r.setBackgroundColor(if(playing?.id==item.id)VIOLET else SURFACE)
-                    return r
-                }
+        val listAdapter=object:android.widget.BaseAdapter() {
+            override fun getCount():Int=filtered.size
+            override fun getItem(position:Int):Any=filtered[position]
+            override fun getItemId(position:Int):Long=position.toLong()
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                val item=filtered[position]
+                val r=row().apply{setPadding(dp(8),dp(5),dp(8),dp(5))}
+                r.addView(label((position+1).toString(),13f,false,SOFT),LinearLayout.LayoutParams(dp(36),dp(45)))
+                r.addView(image(item.image,48,43),LinearLayout.LayoutParams(dp(48),dp(43)))
+                r.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(48),1f))
+                r.addView(label(if(playing?.id==item.id)"▶" else "",14f,true,VIOLET))
+                r.setBackgroundColor(if(selectedLiveId==item.id)0xFF543277.toInt() else SURFACE)
+                return r
             }
         }
-        search.addTextChangedListener(object:TextWatcher {
-            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
-            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){updateList()}
-            override fun afterTextChanged(s:Editable?){}
-        })
-        list.setOnItemClickListener{_,_,position,_->
-            val item=filtered[position]
+        list.adapter=listAdapter
+        fun updateList(refilter:Boolean=false) {
+            val first=list.firstVisiblePosition
+            val oldTop=list.getChildAt(0)?.top ?: 0
+            if(refilter)filtered=listing.items.filter {
+                (selectedCategory.isBlank()||it.category==selectedCategory)
+                    && it.name.contains(search.text.toString(),true)
+            }
+            listAdapter.notifyDataSetChanged()
+            if(!refilter)list.setSelectionFromTop(first,oldTop)
+        }
+        fun openChannel(item:IptvItem) {
+            selectedLiveId=item.id
             play(item)
             view.player=player
             updateList()
         }
-        list.setOnItemLongClickListener{_,_,position,_ ->
+        search.addTextChangedListener(object:TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){updateList(true)}
+            override fun afterTextChanged(s:Editable?){}
+        })
+        list.setOnItemClickListener{_,_,position,_->
             val item=filtered[position]
-            play(item);view.player=player;fullScreen();true
+            val now=android.os.SystemClock.uptimeMillis()
+            if(lastLiveTapId==item.id && now-lastLiveTapTime<=420L)openChannel(item)
+            else {selectedLiveId=item.id;updateList()}
+            lastLiveTapId=item.id;lastLiveTapTime=now
         }
-        updateList()
+        list.setOnItemSelectedListener(object:AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+            override fun onItemSelected(parent:AdapterView<*>?,v:View?,pos:Int,id:Long){
+                filtered.getOrNull(pos)?.let { selectedLiveId=it.id;listAdapter.notifyDataSetChanged() }
+            }
+        })
+        list.setOnKeyListener{_,key,event->
+            if(event.action==KeyEvent.ACTION_DOWN &&
+                (key==KeyEvent.KEYCODE_DPAD_CENTER || key==KeyEvent.KEYCODE_ENTER || key==KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                filtered.getOrNull(list.selectedItemPosition)?.let{openChannel(it)}
+                true
+            }else false
+        }
+        list.setOnItemLongClickListener{_,_,position,_ ->
+            filtered.getOrNull(position)?.let{openChannel(it);fullScreen()}
+            true
+        }
+        updateList(true)
         activity.setContentView(root)
     }
     fun showCatalog(type:String) {
