@@ -321,9 +321,11 @@ class ProExperience(
     // All non-video screens share the same full-screen Purple Premium artwork.
     private fun premiumGradient():android.graphics.drawable.Drawable=PremiumBackdrop()
     private fun applySharedBackdrop(root:LinearLayout){
-        // Place the artwork on the Activity window, not over an existing screen.
-        activity.window.decorView.background=PremiumBackdrop()
-        root.setBackgroundColor(Color.TRANSPARENT)
+        // Draw one fully opaque backdrop as the root of EACH screen. A transparent
+        // root over the decor background can preserve stale frames in emulators.
+        // Keep the same drawable on every screen without stacking old content.
+        activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(NIGHT))
+        root.background=premiumGradient()
     }
 
     private fun premiumTile(actionTitle:String,symbol:String,countTitle:String,doClick:()->Unit):View {
