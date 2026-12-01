@@ -1518,7 +1518,7 @@ class ProExperience(
             setBackgroundColor(SURFACE)
             isFastScrollEnabled=true
         }
-        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        // List is attached below the fixed action bar; only it scrolls.
         lateinit var adapter:android.widget.BaseAdapter
         fun refreshList(){
             val pos=list.firstVisiblePosition
@@ -1558,12 +1558,15 @@ class ProExperience(
                 line.addView(box,LinearLayout.LayoutParams(dp(52),dp(48)))
                 val hidden=this@ProExperience.visibility.isItemHidden(type,item.id)
                 val locked=this@ProExperience.visibility.isItemLocked(type,item.id)
-                val suffix=when{
-                    hidden->loc("  [Gizli]","  [Hidden]")
-                    locked->loc("  [Kilitli]","  [Locked]")
-                    else->""
-                }
-                line.addView(label(item.name+suffix,14f),LinearLayout.LayoutParams(0,dp(50),1f))
+                line.background=bg(when{
+                    hidden&&locked->0xB04B2842.toInt()
+                    hidden->0xA8383446.toInt()
+                    locked->0xB05A351D.toInt()
+                    else->0x66221A35
+                },8f)
+                line.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(50),1f))
+                if(hidden)line.addView(label(loc("GİZLİ","HIDDEN"),11f,true,0xFFC8C0D5.toInt()))
+                if(locked)line.addView(label(loc(" KİLİTLİ"," LOCKED"),11f,true,0xFFFFC677.toInt()))
                 line.setOnClickListener{box.isChecked=!box.isChecked}
                 return line
             }
@@ -1586,7 +1589,7 @@ class ProExperience(
             else if(locked&&!this@ProExperience.visibility.unlocked())pinPrompt{action()}
             else action()
         }
-        val actions=row()
+        val actions=row().apply{background=bg(0xE322103A.toInt(),10f)}
         actions.addView(button(loc("Gizle","Hide"),true){applySelected(false,true)},
             LinearLayout.LayoutParams(0,dp(52),1f))
         actions.addView(button(loc("Kilitle","Lock"),true){applySelected(true,true)},
@@ -1595,10 +1598,13 @@ class ProExperience(
             LinearLayout.LayoutParams(0,dp(52),1f).apply{leftMargin=dp(4)})
         actions.addView(button(loc("Kilidi Aç","Unlock")){applySelected(true,false)},
             LinearLayout.LayoutParams(0,dp(52),1f).apply{leftMargin=dp(4)})
-        body.addView(actions)
-        body.addView(button(loc("Seçimi Temizle","Clear Selection")){
-            chosen.clear();refreshList()
-        },LinearLayout.LayoutParams(-1,dp(40)))
+        // The controls remain visible even when the user scrolls thousands of entries.
+        val selectionBar=row()
+        selectionBar.addView(actions,LinearLayout.LayoutParams(0,dp(49),1f))
+        selectionBar.addView(button("✕"){chosen.clear();refreshList()},
+            LinearLayout.LayoutParams(dp(46),dp(49)))
+        body.addView(selectionBar)
+        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         query.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
