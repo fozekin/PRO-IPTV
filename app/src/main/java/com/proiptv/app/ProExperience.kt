@@ -1185,12 +1185,17 @@ class ProExperience(
             "Liste Güncelle","İnternet Hız Testi","Hakkında"
         )
         menu.forEachIndexed{index,title->
-            val chosen=(section=="speed"&&index==4)||(section=="general"&&index==0)
+            val chosen=(section=="speed"&&index==4)||
+                (section=="general"&&index==0)||(section=="playback"&&index==1)||
+                (section=="lists"&&index==2)||(section=="about"&&index==5)
             val option=button(title,chosen){
                 when(index){
-                    0,1,2,5->settings()
+                    0->settings()
+                    1->settingsPage("playback")
+                    2->settingsPage("lists")
                     3->refresh()
                     4->networkTest()
+                    5->settingsPage("about")
                 }
             }
             side.addView(option,LinearLayout.LayoutParams(-1,dp(73)).apply{
@@ -1201,6 +1206,71 @@ class ProExperience(
         val right=col(9).apply{background=bg(0x8C130E20.toInt())}
         layout.addView(right,LinearLayout.LayoutParams(0,-1,0.74f).apply{leftMargin=dp(12)})
         return root to right
+    }
+
+    private fun settingsPage(section:String) {
+        val (root,right)=settingsShell(section)
+        val content=col(14)
+        right.addView(content,LinearLayout.LayoutParams(-1,-1))
+        when(section) {
+            "playback" -> {
+                content.addView(label(loc("OYNATMA AYARLARI","PLAYBACK SETTINGS"),
+                    23f,true,0xFFDDB4FF.toInt()))
+                space(content,15)
+                content.addView(label(loc("Varsayılan ses dili","Preferred audio language"),
+                    17f,true))
+                content.addView(label(loc("Türkçe öncelikli; bulunamazsa mevcut ses parçası kullanılır.",
+                    "Turkish preferred, otherwise the available audio track."),
+                    14f,false,SOFT))
+                space(content,13)
+                content.addView(label(loc("Ekran formatı","Video aspect ratio"),17f,true))
+                content.addView(label(loc("Her film, dizi ve kanal Ekrana Sığdır ile başlar. " +
+                    "Oynatıcı içinde istenirse değiştirilebilir.",
+                    "Each title starts Fit Screen. Change it inside the player."),
+                    14f,false,SOFT))
+                space(content,13)
+                content.addView(label(loc("Ses ve altyazı","Audio and subtitles"),17f,true))
+                content.addView(label(loc("İkisi de video üzerindeki tek yarı saydam panelden yönetilir.",
+                    "Both are controlled from the same translucent video panel."),
+                    14f,false,SOFT))
+            }
+            "lists" -> {
+                content.addView(label(loc("LİSTE YÖNETİMİ","PLAYLIST MANAGEMENT"),
+                    23f,true,0xFFDDB4FF.toInt()))
+                space(content,10)
+                for(type in listOf("live","vod","series")){
+                    val display=when(type){
+                        "live"->loc("Canlı TV","Live TV")
+                        "vod"->loc("Filmler","Movies")
+                        else->loc("Diziler","Series")
+                    }
+                    val size=cache[type]?.items?.size?:0
+                    val info=label("$display: $size",17f,true).apply{
+                        gravity=Gravity.CENTER_VERTICAL
+                        background=bg(0xFF2E1C43.toInt(),11f)
+                        setPadding(dp(15),dp(4),dp(15),dp(4))
+                    }
+                    content.addView(info,LinearLayout.LayoutParams(-1,dp(58)))
+                    space(content,8)
+                }
+                content.addView(label(loc("Otomatik yenileme: 72 saat",
+                    "Automatic refresh: 72 hours"),14f,false,SOFT))
+                space(content,14)
+                content.addView(button(loc("Listeleri Şimdi Güncelle","Update Playlists"),true){
+                    refresh()
+                },LinearLayout.LayoutParams(-1,dp(52)))
+            }
+            else -> {
+                content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
+                space(content,12)
+                content.addView(label("Purple Premium • v1.0.0",17f,true))
+                content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
+                    "geliştirilmiş IPTV oynatıcı.",
+                    "IPTV player for Android TV, Android phones and BlueStacks."),
+                    14f,false,SOFT))
+            }
+        }
+        activity.setContentView(root)
     }
 
     fun settings() {
