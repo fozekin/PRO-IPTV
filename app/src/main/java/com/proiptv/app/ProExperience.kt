@@ -1994,7 +1994,7 @@ class ProExperience(
             else -> {
                 content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
                 space(content,12)
-                content.addView(label("Purple Premium • v1.0.1",17f,true))
+                content.addView(label("Purple Premium • v1.0.2",17f,true))
                 content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
                     "geliştirilmiş IPTV oynatıcı.",
                     "IPTV player for Android TV, Android phones and BlueStacks."),
