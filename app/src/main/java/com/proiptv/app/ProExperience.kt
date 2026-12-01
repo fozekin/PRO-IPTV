@@ -1366,12 +1366,12 @@ class ProExperience(
     private fun fullScreen() {
         val exo=player?:return
         if(fullscreen!=null)return
-        preview?.player=null
+        val previousPreview=preview
         val type=playing?.type ?: "live"
         val live=type=="live"
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val frame=FrameLayout(activity).apply{setBackgroundColor(Color.BLACK)}
-        val video=PlayerView(activity).apply{useController=false;player=exo}
+        val video=PlayerView(activity).apply{useController=false}
         subtitles.apply(video,playbackSubtitleColor,playbackSubtitleSize)
         applyVideoFormat(video)
         fullscreenView=video
@@ -1475,11 +1475,26 @@ class ProExperience(
             uiHandler.postDelayed(hide!!,5000)
         }
         reveal={show()}
-        video.setOnTouchListener{_,event->
-            if(event.action==MotionEvent.ACTION_MOVE||event.action==MotionEvent.ACTION_DOWN)show()
-            false
+        var lastFullscreenTap=0L
+        fun handleFullscreenTouch(event:MotionEvent):Boolean {
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN -> show()
+                MotionEvent.ACTION_UP -> {
+                    val now=SystemClock.uptimeMillis()
+                    if(now-lastFullscreenTap in 1..330){
+                        lastFullscreenTap=0L
+                        dialog.dismiss()
+                    }else{
+                        lastFullscreenTap=now
+                        show()
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> show()
+            }
+            return true
         }
-        overlay.setOnTouchListener{_,event->show();false}
+        video.setOnTouchListener{_,event->handleFullscreenTouch(event)}
+        overlay.setOnTouchListener{_,event->handleFullscreenTouch(event)}
         dialog.setOnKeyListener{_,key,event->
             if(event.action==KeyEvent.ACTION_DOWN){
                 val hidden=overlay.visibility!=View.VISIBLE
@@ -1494,18 +1509,33 @@ class ProExperience(
             ticker?.let{uiHandler.removeCallbacks(it)}
             ticker=null
             saveCurrentPosition()
-            video.player=null
-            fullscreenView=null
-            fullscreen=null
             if(live){
                 val active=playing
                 if(active!=null && active.type=="live" && currentSection=="live"){
+                    // Update the preview's channel label without releasing playback.
                     refreshLivePreview?.invoke(active)
-                }else preview?.player=player
-            }else {player?.release();player=null;playing=null;playParentId=""}
+                }
+                // Media3 transfers its video surface from the dismissed dialog
+                // back to the attached mini player without restarting the stream.
+                val target=preview
+                val current=player
+                if(target!=null && current!=null){
+                    PlayerView.switchTargetView(current,video,target)
+                    target.post {
+                        if(fullscreen==null && preview===target && player===current
+                            && target.player!==current)target.player=current
+                    }
+                }else video.player=null
+            }else {
+                video.player=null
+                player?.release();player=null;playing=null;playParentId=""
+            }
+            fullscreenView=null
+            fullscreen=null
         }
         fullscreen=dialog
         dialog.show()
+        PlayerView.switchTargetView(exo,previousPreview,video)
         show()
     }
     private fun changeLive(delta:Int){
