@@ -240,11 +240,7 @@ class ProExperience(
         return box
     }
 
-    private fun premiumGradient():GradientDrawable=
-        GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xFF25103E.toInt(),0xFF120B22.toInt(),NIGHT)).apply{
-            cornerRadius=dp(16).toFloat()
-        }
+    private fun premiumGradient():android.graphics.drawable.Drawable=PremiumBackdrop()
 
     private fun premiumTile(actionTitle:String,symbol:String,doClick:()->Unit):View {
         val tile=col(4).apply {
@@ -253,18 +249,24 @@ class ProExperience(
             isClickable=true
         }
         fun paint(focused:Boolean) {
-            tile.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(if(focused)0xFF56227F.toInt() else 0xFF2C1943.toInt(),
-                    if(focused)0xFF26143D.toInt() else 0xFF130E21.toInt())).apply{
-                cornerRadius=dp(17).toFloat()
-                setStroke(dp(if(focused)3 else 1),if(focused)0xFFD5A2FF.toInt() else 0xFF734A99.toInt())
-            }
-            tile.elevation=dp(if(focused)12 else 4).toFloat()
+            tile.background=NeonCardDrawable(focused)
+            tile.elevation=dp(if(focused)15 else 5).toFloat()
+            tile.scaleX=if(focused)1.015f else 1f
+            tile.scaleY=if(focused)1.015f else 1f
         }
         tile.addView(vectorIcon(symbol),
             LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(27);bottomMargin=dp(7) })
-        tile.addView(label(actionTitle,24f,true).apply{gravity=Gravity.CENTER},
-            LinearLayout.LayoutParams(-1,dp(75)))
+        tile.addView(label(actionTitle,22f,true).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(43)))
+        val description=when(symbol){
+            "live"->loc("Televizyon Kanalları","TV Channels")
+            "vod"->loc("Binlerce Film","Thousands of Movies")
+            else->loc("Popüler Diziler","Popular Series")
+        }
+        tile.addView(label(description,12f,false,0xFFCCB6DC.toInt()).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(31)))
+        tile.addView(label("◉",18f,false,0xFFD5A1F8.toInt()).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(35)))
         tile.setOnFocusChangeListener{_,focused->paint(focused)}
         tile.setOnClickListener{doClick()}
         paint(false)
@@ -312,6 +314,7 @@ class ProExperience(
         val content=col(7).apply{gravity=Gravity.CENTER}
         content.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
         val tiles=row().apply{gravity=Gravity.CENTER}
+        var firstTile:View?=null
         listOf(
             Triple("live",loc("CANLI TV","LIVE TV"),"live"),
             Triple("vod",loc("FİLMLER","MOVIES"),"vod"),
@@ -321,6 +324,7 @@ class ProExperience(
                 stopPlayback();selectedCategory="";searchTerm="";displayCount=60
                 if(type=="live")showCategories(type) else showCatalog(type)
             }
+            if(firstTile==null)firstTile=tile
             tiles.addView(tile,LinearLayout.LayoutParams(0,-1,1f).apply{
                 leftMargin=dp(7);rightMargin=dp(7)
             })
@@ -372,6 +376,7 @@ class ProExperience(
         }
         uiHandler.post(clock)
         activity.setContentView(root)
+        firstTile?.requestFocus()
         if(cache.values.all{it.items.isEmpty()})refresh()
     }
 
@@ -1174,7 +1179,7 @@ class ProExperience(
         root.addView(brandedTop())
         val layout=row()
         root.addView(layout,LinearLayout.LayoutParams(-1,0,1f))
-        val side=col(6).apply{background=bg(0xC9191028.toInt())}
+        val side=col(6).apply{background=bg(0xBD190C2C.toInt())}
         val menu=listOf(
             "Genel Ayarlar","Oynatma Ayarları","Liste Yönetimi",
             "Liste Güncelle","İnternet Hız Testi","Hakkında"
