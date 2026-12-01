@@ -1388,14 +1388,14 @@ class ProExperience(
             preview.setShadowLayer(if(subtitles.edge==0)0f else dp(2).toFloat(),
                 1f,1f,Color.BLACK)
         }
-        fun colorPicker(title:String,background:Boolean){
+        fun colorPicker(title:String,isBackground:Boolean){
             body.addView(label(title,16f,true,0xFFE0C2FA.toInt()))
             val colors=listOf(Color.WHITE,Color.YELLOW,0xFFCACACA.toInt(),Color.BLACK,
                 0xFF8A2BE2.toInt(),Color.BLUE,Color.RED,Color.GREEN)
             val choices=row()
             colors.forEach{color->
-                val chip=button("●",if(background)subtitles.background==color else subtitles.foreground==color){
-                    if(background)subtitles.background=color else subtitles.foreground=color
+                val chip=button("●",if(isBackground)subtitles.background==color else subtitles.foreground==color){
+                    if(isBackground)subtitles.background=color else subtitles.foreground=color
                     subtitleAppearance()
                 }
                 chip.setTextColor(color)
@@ -1414,7 +1414,7 @@ class ProExperience(
             custom.addView(button(loc("Özel Renk","Custom Color")){
                 try{
                     val chosen=Color.parseColor(entry.text.toString().trim())
-                    if(background)subtitles.background=chosen else subtitles.foreground=chosen
+                    if(isBackground)subtitles.background=chosen else subtitles.foreground=chosen
                     subtitleAppearance()
                 }catch(_:Exception){
                     Toast.makeText(activity,loc("Renk kodu geçersiz","Invalid color code"),
