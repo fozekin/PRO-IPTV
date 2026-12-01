@@ -331,7 +331,7 @@ class ProExperience(
         list.setOnItemSelectedListener(object:AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent:AdapterView<*>?){}
             override fun onItemSelected(parent:AdapterView<*>?,v:View?,pos:Int,id:Long){
-                filtered.getOrNull(pos)?.let { selectedLiveId=it.id;listAdapter.notifyDataSetChanged() }
+                filtered.getOrNull(pos)?.let { selectedLiveId=it.id }
             }
         })
         list.setOnKeyListener{_,key,event->
@@ -426,7 +426,7 @@ class ProExperience(
             filtered.take(displayCount).chunked(cols).forEach { group ->
                 val line=row()
                 group.forEach{item->
-                    val params=LinearLayout.LayoutParams(0,dp(if(cols==5)178 else 205),1f)
+                    val params=LinearLayout.LayoutParams(0,dp(if(cols==5)205 else 215),1f)
                     params.setMargins(dp(3),dp(3),dp(3),dp(3))
                     line.addView(card(item),params)
                 }
