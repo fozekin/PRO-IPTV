@@ -767,61 +767,114 @@ class ProExperience(
 
     private fun soundSubtitleMenu(after:()->Unit) {
         val exo=player?:return
-        fun chooseType(type:Int) {
-            val list=mutableListOf<Pair<String,Boolean>>()
-            val actions=mutableListOf<()->Unit>()
-            if(type==C.TRACK_TYPE_TEXT){
-                val disabled=exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-                list.add(loc("Altyazı Kapalı","Subtitles Off") to disabled)
-                actions.add {
-                    manualTrackChoice=true
-                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-                }
-            }else{
-                list.add(loc("Türkçe öncelikli (Otomatik)","Turkish priority (Auto)") to
-                    exo.trackSelectionParameters.overrides.values.none{it.mediaTrackGroup.type==C.TRACK_TYPE_AUDIO})
-                actions.add {
-                    manualTrackChoice=true
-                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                        .setPreferredAudioLanguage("tr").build()
-                }
+        val dlg=Dialog(activity)
+        val panel=col(12).apply{background=bg(0xED170F28.toInt(),17f)}
+        panel.addView(label(loc("SES VE ALTYAZI","AUDIO & SUBTITLES"),21f,true,
+            0xFFDDB4FF.toInt()))
+        space(panel,10)
+        val content=col(0)
+        val scroller=ScrollView(activity)
+        scroller.addView(content)
+        panel.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+        fun render() {
+            content.removeAllViews()
+            fun header(text:String) {
+                content.addView(label(text,17f,true,0xFFD9A6FF.toInt()),
+                    LinearLayout.LayoutParams(-1,dp(36)))
             }
-            exo.currentTracks.groups.forEach{g->
-                if(g.type==type){
-                    for(i in 0 until g.length){
-                        if(!g.isTrackSupported(i))continue
-                        val format=g.getTrackFormat(i)
-                        val trackLabel=(format.label?.takeIf{it.isNotBlank()}?:
-                            when(format.language?.lowercase()?.take(2)){
-                                "tr"->"Türkçe"
-                                "en"->"English"
-                                else->format.language?:"Bilinmeyen"
-                            })
-                        val chosen=g.isTrackSelected(i) &&
-                            !exo.trackSelectionParameters.disabledTrackTypes.contains(type)
-                        list.add(trackLabel to chosen)
-                        val override=TrackSelectionOverride(g.mediaTrackGroup,listOf(i))
-                        actions.add {
-                            manualTrackChoice=true
-                            exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(type,false)
-                                .setOverrideForType(override).build()
+            fun option(title:String,selected:Boolean,choose:()->Unit) {
+                val line=row().apply{
+                    setPadding(dp(13),dp(4),dp(13),dp(4))
+                    background=GradientDrawable().apply{
+                        setColor(if(selected)0xFF572675.toInt() else 0xC92B1B3D.toInt())
+                        cornerRadius=dp(9).toFloat()
+                        setStroke(dp(if(selected)2 else 1),
+                            if(selected)0xFFECBFFF.toInt() else 0xFF634779.toInt())
+                    }
+                    isFocusable=true
+                    setOnFocusChangeListener{view,focus->
+                        view.alpha=if(focus||selected)1f else .86f
+                    }
+                    setOnClickListener { choose();render() }
+                }
+                line.addView(label(title,14f,selected),
+                    LinearLayout.LayoutParams(0,dp(39),1f))
+                if(selected)line.addView(label("✓",19f,true,0xFFECC8FF.toInt()))
+                content.addView(line,LinearLayout.LayoutParams(-1,dp(47)))
+                space(content,5)
+            }
+            val tracks=exo.currentTracks
+            val params=exo.trackSelectionParameters
+            header(loc("SES","AUDIO"))
+            val hasAudioOverride=params.overrides.values.any{
+                it.mediaTrackGroup.type==C.TRACK_TYPE_AUDIO
+            }
+            option(loc("Otomatik / Türkçe Öncelikli","Auto / Turkish Priority"),
+                !hasAudioOverride){
+                manualTrackChoice=true
+                exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setPreferredAudioLanguage("tr").build()
+            }
+            for(group in tracks.groups) {
+                if(group.type!=C.TRACK_TYPE_AUDIO)continue
+                for(i in 0 until group.length) {
+                    if(!group.isTrackSupported(i))continue
+                    val format=group.getTrackFormat(i)
+                    val name=format.label?.takeIf{it.isNotBlank()}?:
+                        when(format.language?.lowercase()?.take(2)){
+                            "tr"->"Türkçe";"en"->"English"
+                            else->format.language?:("Ses "+(i+1))
                         }
+                    val selected=group.isTrackSelected(i)
+                    val override=TrackSelectionOverride(group.mediaTrackGroup,listOf(i))
+                    option(name,selected){
+                        manualTrackChoice=true
+                        exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(override).build()
                     }
                 }
             }
-            overlayMenu(if(type==C.TRACK_TYPE_AUDIO)loc("Ses Seçenekleri","Audio Tracks")
-                        else loc("Altyazı Seçenekleri","Subtitles"),
-                list,{index->actions[index]()},{after()})
+            space(content,10)
+            header(loc("ALTYAZI","SUBTITLES"))
+            val disabled=params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+            option(loc("Kapalı","Off"),disabled){
+                manualTrackChoice=true
+                exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
+            }
+            for(group in tracks.groups) {
+                if(group.type!=C.TRACK_TYPE_TEXT)continue
+                for(i in 0 until group.length) {
+                    if(!group.isTrackSupported(i))continue
+                    val format=group.getTrackFormat(i)
+                    val name=format.label?.takeIf{it.isNotBlank()}?:
+                        when(format.language?.lowercase()?.take(2)){
+                            "tr"->"Türkçe";"en"->"English"
+                            else->format.language?:("Altyazı "+(i+1))
+                        }
+                    val selected=!disabled&&group.isTrackSelected(i)
+                    val override=TrackSelectionOverride(group.mediaTrackGroup,listOf(i))
+                    option(name,selected){
+                        manualTrackChoice=true
+                        exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
+                            .setOverrideForType(override).build()
+                    }
+                }
+            }
         }
-        overlayMenu(loc("Ses ve Altyazı","Audio & Subtitles"),
-            listOf(loc("Ses Kanalı","Audio Tracks") to false,
-                loc("Altyazı","Subtitles") to false),
-            {index->chooseType(if(index==0)C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT)},
-            {after()})
+        render()
+        panel.addView(button(loc("KAPAT","CLOSE")){dlg.dismiss()},
+            LinearLayout.LayoutParams(-1,dp(43)))
+        dlg.setContentView(panel)
+        dlg.setOnDismissListener{after()}
+        dlg.show()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        val metrics=activity.resources.displayMetrics
+        dlg.window?.setLayout(kotlin.math.min(dp(510),metrics.widthPixels-dp(30)),
+            kotlin.math.min(dp(650),metrics.heightPixels-dp(50)))
     }
 
     private fun formatMenu(video:PlayerView,after:()->Unit) {
