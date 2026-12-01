@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         player = null
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
-            fillViewport = true
+            isFillViewport = true
         }
         val outer = column()
         scroll.addView(outer)
@@ -169,7 +169,7 @@ class MainActivity : Activity() {
     private fun showProviderChoice() {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
-            fillViewport = true
+            isFillViewport = true
         }
         val outer = column()
         scroll.addView(outer)
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
     private fun showForm(defaultProvider: Boolean = accountServer == XTREAMTV_SERVER) {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
-            fillViewport = true
+            isFillViewport = true
         }
         val outer = column()
         scroll.addView(outer)
