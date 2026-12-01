@@ -1337,9 +1337,14 @@ class ProExperience(
             }.show()
     }
 
+    private var contentManageScrollY=0
+    private val contentManageSelected=mutableSetOf<Pair<String,String>>()
     private fun contentManagement(){
         val (root,right)=settingsShell("content")
-        val scroll=ScrollView(activity).apply{isVerticalScrollBarEnabled=false}
+        val scroll=ScrollView(activity).apply{
+            isVerticalScrollBarEnabled=false
+            viewTreeObserver.addOnScrollChangedListener{contentManageScrollY=scrollY}
+        }
         val body=col(10)
         scroll.addView(body)
         right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -1384,6 +1389,42 @@ class ProExperience(
         body.addView(label(loc("Gizle: kategoriyi kaldırır • Kilitle: PIN ile korur.",
             "Hide: removes category • Lock: protects with PIN."),12f,false,SOFT))
         space(body,10)
+        val chosen=label("",14f,true,0xFFDDB4FF.toInt())
+        fun updateChosen(){
+            chosen.text=loc("${contentManageSelected.size} kategori seçildi",
+                "${contentManageSelected.size} categories selected")
+        }
+        updateChosen()
+        val actionBar=row()
+        fun applyBatch(locked:Boolean,enabled:Boolean){
+            if(contentManageSelected.isEmpty())return
+            val action={
+                for(type in listOf("live","vod","series")){
+                    val ids=contentManageSelected.filter{it.first==type}.mapTo(HashSet()){it.second}
+                    this@ProExperience.visibility.setCategories(type,ids,locked,enabled)
+                }
+                invalidateHomeCounts()
+                contentManageSelected.clear()
+                contentManagement()
+            }
+            if(locked&&!this@ProExperience.visibility.hasPin())pinPrompt(true){action()}
+            else if(locked&&!this@ProExperience.visibility.unlocked())pinPrompt {action()}
+            else action()
+        }
+        actionBar.addView(button(loc("Gizle","Hide")){applyBatch(false,true)},
+            LinearLayout.LayoutParams(0,dp(46),1f))
+        actionBar.addView(button(loc("Kilitle","Lock")){applyBatch(true,true)},
+            LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(5)})
+        actionBar.addView(button(loc("Göster","Show")){applyBatch(false,false)},
+            LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(5)})
+        actionBar.addView(button(loc("Kilidi Aç","Unlock")){applyBatch(true,false)},
+            LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(5)})
+        body.addView(chosen)
+        body.addView(actionBar)
+        body.addView(button(loc("Seçimi Temizle","Clear Selection")){
+            contentManageSelected.clear();contentManagement()
+        },LinearLayout.LayoutParams(-1,dp(40)))
+        space(body,10)
         for(type in listOf("live","vod","series")){
             val section=when(type) {
                 "live"->loc("CANLI KANALLAR","LIVE CHANNELS")
@@ -1392,30 +1433,53 @@ class ProExperience(
             }
             body.addView(label(section,17f,true,0xFFDDB4FF.toInt()))
             val listing=cache[type]?:IptvListing(emptyList(),emptyList())
-            for(cat in listing.categories){
+            val selectable=listing.categories.filter{
+                !this@ProExperience.visibility.isAdult(it.name)||
+                    this@ProExperience.visibility.unlocked()
+            }
+            val selectAll=CheckBox(activity).apply{
+                text=loc("Bu bölümde tümünü seç","Select all in this section")
+                setTextColor(0xFFDDB4FF.toInt())
+                isChecked=selectable.isNotEmpty()&&selectable.all{
+                    (type to it.id) in contentManageSelected
+                }
+                setOnCheckedChangeListener{_,yes->
+                    for(cat in selectable){
+                        if(yes)contentManageSelected.add(type to cat.id)
+                        else contentManageSelected.remove(type to cat.id)
+                    }
+                    updateChosen()
+                    contentManageScrollY=scroll.scrollY
+                    contentManagement()
+                }
+            }
+            body.addView(selectAll)
+            for(cat in selectable){
                 val detected=this@ProExperience.visibility.isAdult(cat.name)
                 if(detected&&!this@ProExperience.visibility.unlocked())continue
                 val line=row()
+                val selected=CheckBox(activity).apply{
+                    isChecked=(type to cat.id) in contentManageSelected
+                    setOnCheckedChangeListener{_,checked->
+                        if(checked)contentManageSelected.add(type to cat.id)
+                        else contentManageSelected.remove(type to cat.id)
+                        updateChosen()
+                    }
+                }
+                line.addView(selected,LinearLayout.LayoutParams(dp(50),dp(48)))
                 val hidden=this@ProExperience.visibility.isHidden(type,cat.id)
                 val locked=this@ProExperience.visibility.isLocked(type,cat.id)
-                val name=label(cat.name+"  ›",13f,false,WHITE).apply{
+                val state=when{
+                    hidden->loc(" [Gizli]"," [Hidden]")
+                    locked->loc(" [Kilitli]"," [Locked]")
+                    else->""
+                }
+                val name=label(cat.name+state+"  ›",13f,false,WHITE).apply{
                     isClickable=true
                     isFocusable=true
                     setOnClickListener{contentItems(type,cat.id,cat.name)}
                 }
                 line.addView(name,LinearLayout.LayoutParams(0,dp(48),1f))
-                line.addView(button(if(hidden)loc("Göster","Show") else loc("Gizle","Hide"),hidden){
-                    this@ProExperience.visibility.toggle(type,cat.id,false);contentManagement()
-                },LinearLayout.LayoutParams(dp(95),dp(46)))
-                line.addView(button(if(locked)loc("Aç","Unlock") else loc("Kilitle","Lock"),locked){
-                    if(!this@ProExperience.visibility.hasPin())pinPrompt(true){
-                        this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()
-                    }
-                    else if(!this@ProExperience.visibility.unlocked())pinPrompt {
-                        this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()
-                    }
-                    else {this@ProExperience.visibility.toggle(type,cat.id,true);contentManagement()}
-                },LinearLayout.LayoutParams(dp(100),dp(46)).apply{leftMargin=dp(5)})
                 body.addView(line)
             }
             space(body,8)
@@ -1424,6 +1488,7 @@ class ProExperience(
             "Hidden and protected choices apply only to this IPTV account."),
             12f,false,SOFT))
         activity.setContentView(root)
+        scroll.post{scroll.scrollTo(0,contentManageScrollY)}
     }
 
     private fun contentItems(type:String,category:String,categoryTitle:String){
