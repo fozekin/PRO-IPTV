@@ -1481,7 +1481,7 @@ class ProExperience(
                 MotionEvent.ACTION_DOWN -> show()
                 MotionEvent.ACTION_UP -> {
                     val now=SystemClock.uptimeMillis()
-                    if(now-lastFullscreenTap in 1..330){
+                    if(now-lastFullscreenTap in 1L..330L){
                         lastFullscreenTap=0L
                         dialog.dismiss()
                     }else{
