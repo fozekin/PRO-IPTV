@@ -2,6 +2,7 @@ package com.proiptv.app
 
 import android.app.Activity
 import android.app.Dialog
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -42,6 +43,8 @@ class ProExperience(
     private var fullscreen:Dialog?=null
     private var currentSection="home"
     private var returnType="live"
+    private var lastCategoryType="live"
+    private var closing=false
     private var selectedCategory=""
     private var searchTerm=""
     private var displayCount=60
@@ -88,23 +91,25 @@ class ProExperience(
         setBackgroundColor(NIGHT)
         val top=row()
         top.addView(label("PRO IPTV",22f,true),LinearLayout.LayoutParams(0,dp(50),1f))
-        top.addView(button("⌂"){home()},LinearLayout.LayoutParams(dp(54),dp(46)))
+        top.addView(button("⌂"){navigateHome()},LinearLayout.LayoutParams(dp(54),dp(46)))
         top.addView(button("⟳"){refresh() },LinearLayout.LayoutParams(dp(54),dp(46)))
         top.addView(button("⚙"){settings()},LinearLayout.LayoutParams(dp(54),dp(46)))
+        top.addView(button("↶"){handleBack()},LinearLayout.LayoutParams(dp(54),dp(46)))
         addView(top)
         addView(label(title,18f,true))
         space(this,7)
     }
     fun home() {
+        stopPlayback()
         currentSection="home"
         val root=base(loc("Ana Sayfa","Home"))
-        val container=col(20).apply{
+        val container=col(8).apply{
             background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF2B1046.toInt(),NIGHT))
         }
         val brand=label("PRO IPTV",34f,true).apply{gravity=Gravity.CENTER}
         container.addView(brand)
-        space(container,14)
+        space(container,8)
         val items=listOf(
             Triple("live",loc("CANLI TV","LIVE TV"),"▣"),
             Triple("vod",loc("FİLMLER","MOVIES"),"▶"),
@@ -115,16 +120,19 @@ class ProExperience(
             val tile=col(8).apply{background=bg(SURFACE,15f);gravity=Gravity.CENTER;isFocusable=true}
             tile.addView(label(icon,34f,true,VIOLET).apply{gravity=Gravity.CENTER})
             tile.addView(label(title,15f,true).apply{gravity=Gravity.CENTER})
-            tile.setOnClickListener{selectedCategory="";searchTerm="";displayCount=60;showCatalog(type)}
-            val p=LinearLayout.LayoutParams(0,dp(150),1f);p.setMargins(dp(5),0,dp(5),0)
+            tile.setOnClickListener{stopPlayback();selectedCategory="";searchTerm="";displayCount=60;showCategories(type)}
+            val p=LinearLayout.LayoutParams(0,0,1f);p.setMargins(dp(5),0,dp(5),0)
             row.addView(tile,p)
         }
-        container.addView(row)
-        space(container,20)
+        container.addView(row,LinearLayout.LayoutParams(-1,0,1f))
+        space(container,8)
         container.addView(button(loc("LİSTE GÜNCELLE","REFRESH LIST")){refresh()},LinearLayout.LayoutParams(-1,dp(48)))
-        space(container,10)
-        container.addView(button(loc("AYARLAR","SETTINGS")){settings()},LinearLayout.LayoutParams(-1,dp(48)))
-        space(container,12)
+        space(container,5)
+        val actions=row()
+        actions.addView(button(loc("AYARLAR","SETTINGS")){settings()},LinearLayout.LayoutParams(0,dp(45),1f))
+        actions.addView(button(loc("ÇIKIŞ","EXIT")){confirmExit()},LinearLayout.LayoutParams(0,dp(45),1f))
+        container.addView(actions)
+        space(container,5)
         val stamp=IptvData.lastUpdated(activity,server,user)
         container.addView(label(if(stamp>0)loc("Son güncelleme: ","Last update: ")+DateFormat.getDateTimeInstance().format(Date(stamp))
              else loc("Henüz liste güncellenmedi.","No list update yet."),12f,false,SOFT))
@@ -132,8 +140,170 @@ class ProExperience(
         activity.setContentView(root)
         if(cache.values.all{it.items.isEmpty()}) refresh()
     }
+
+    private fun stopPlayback() {
+        preview?.player=null
+        preview=null
+        fullscreen?.dismiss()
+        fullscreen=null
+        player?.stop()
+        player?.release()
+        player=null
+        playing=null
+    }
+    private fun navigateHome() {
+        stopPlayback()
+        home()
+    }
+    fun confirmExit() {
+        if(closing)return
+        closing=true
+        AlertDialog.Builder(activity)
+            .setTitle(loc("Uygulamadan çıkılsın mı?","Exit PRO IPTV?"))
+            .setMessage(loc("PRO IPTV uygulamasını kapatmak istediğinize emin misiniz?","Are you sure you want to exit?"))
+            .setNegativeButton(loc("Hayır, Vazgeç","No, cancel")) { dialog,_ -> closing=false;dialog.dismiss() }
+            .setPositiveButton(loc("Evet, Çık","Yes, exit")) { _,_ ->
+                closing=false
+                stopPlayback()
+                activity.finish()
+            }
+            .setOnCancelListener{closing=false}
+            .show()
+    }
+
+    private fun categoryTitle(type:String)=when(type) {
+        "live"->loc("Canlı TV Kategorileri","Live TV Categories")
+        "vod"->loc("Film Kategorileri","Movie Categories")
+        else->loc("Dizi Kategorileri","Series Categories")
+    }
+    private fun sectionTitle(type:String)=when(type) {
+        "live"->loc("Canlı TV","Live TV")
+        "vod"->loc("Filmler","Movies")
+        else->loc("Diziler","Series")
+    }
+    fun showCategories(type:String) {
+        stopPlayback()
+        lastCategoryType=type
+        currentSection="categories"
+        selectedCategory=""
+        val listing=cache[type]?:IptvListing(emptyList(),emptyList())
+        val counts=listing.items.groupingBy{it.category}.eachCount()
+        val root=base(categoryTitle(type))
+        val scroll=ScrollView(activity)
+        val grid=android.widget.GridLayout(activity).apply{
+            columnCount=2
+            setPadding(dp(7),dp(7),dp(7),dp(7))
+        }
+        val categories=listOf(IptvCategory("",loc("TÜMÜ","ALL")))+listing.categories
+        categories.forEachIndexed{index,category->
+            val count=if(category.id.isBlank())listing.items.size else counts[category.id]?:0
+            val title=category.name+" ($count)"
+            val tile=button(title, false) {
+                selectedCategory=category.id
+                searchTerm=""
+                displayCount=60
+                if(type=="live")showLiveChannels()
+                else showCatalog(type)
+            }
+            val params=android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(index/2),
+                android.widget.GridLayout.spec(index%2,1f)
+            ).apply { width=0;height=dp(60);setMargins(dp(8),dp(7),dp(8),dp(7)) }
+            grid.addView(tile,params)
+        }
+        if(categories.size==1)grid.addView(label(loc("Kategori bilgisi bulunamadı.","Categories unavailable.")))
+        scroll.addView(grid)
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        activity.setContentView(root)
+    }
+
+    private fun showLiveChannels() {
+        stopPlayback()
+        currentSection="live"
+        val listing=cache["live"]?:IptvListing(emptyList(),emptyList())
+        val root=base(sectionTitle("live"))
+        val controls=row()
+        val names=listOf(IptvCategory("",loc("Tümü","All")))+listing.categories
+        var currentIndex=names.indexOfFirst{it.id==selectedCategory}.coerceAtLeast(0)
+        val categoryLabel=label(names[currentIndex].name,16f,true).apply{gravity=Gravity.CENTER}
+        controls.addView(button("❮") {
+            currentIndex=(currentIndex-1+names.size)%names.size
+            selectedCategory=names[currentIndex].id
+            showLiveChannels()
+        },LinearLayout.LayoutParams(dp(58),dp(48)))
+        controls.addView(categoryLabel,LinearLayout.LayoutParams(0,dp(48),1f))
+        controls.addView(button("❯") {
+            currentIndex=(currentIndex+1)%names.size
+            selectedCategory=names[currentIndex].id
+            showLiveChannels()
+        },LinearLayout.LayoutParams(dp(58),dp(48)))
+        controls.addView(button(loc("Kategoriler","Categories")){showCategories("live")},
+            LinearLayout.LayoutParams(dp(115),dp(48)))
+        root.addView(controls)
+        val split=row()
+        root.addView(split,LinearLayout.LayoutParams(-1,0,1f))
+        val left=col(5).apply{background=bg(SURFACE)}
+        val list=ListView(activity).apply {
+            dividerHeight=dp(1)
+            setBackgroundColor(SURFACE)
+        }
+        val search=EditText(activity).apply{
+            hint=loc("Kanal ara","Search channels")
+            setSingleLine(true);setTextColor(WHITE);setHintTextColor(SOFT)
+        }
+        left.addView(search,LinearLayout.LayoutParams(-1,dp(48)))
+        left.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        split.addView(left,LinearLayout.LayoutParams(0,-1,1.05f))
+        val right=col(8)
+        split.addView(right,LinearLayout.LayoutParams(0,-1,1f))
+        right.addView(label(loc("Canlı Önizleme","Live Preview"),16f,true))
+        space(right,8)
+        val view=PlayerView(activity).apply{useController=true;setBackgroundColor(Color.BLACK)}
+        preview=view
+        right.addView(view,LinearLayout.LayoutParams(-1,0,1f))
+        right.addView(button(loc("⛶ TAM EKRAN","⛶ FULLSCREEN")){fullScreen()},
+            LinearLayout.LayoutParams(-1,dp(50)))
+        view.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
+        var filtered:List<IptvItem> = emptyList()
+        fun updateList() {
+            filtered=listing.items.filter{
+                (selectedCategory.isBlank()||it.category==selectedCategory)
+                && it.name.contains(search.text.toString(),true)
+            }
+            list.adapter=object:ArrayAdapter<IptvItem>(activity,android.R.layout.simple_list_item_1,filtered) {
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                    val item=getItem(position)!!
+                    val r=row().apply{setPadding(dp(8),dp(5),dp(8),dp(5))}
+                    r.addView(label((position+1).toString(),13f,false,SOFT),LinearLayout.LayoutParams(dp(36),dp(45)))
+                    r.addView(image(item.image,48,43),LinearLayout.LayoutParams(dp(48),dp(43)))
+                    r.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(48),1f))
+                    r.setBackgroundColor(if(playing?.id==item.id)VIOLET else SURFACE)
+                    return r
+                }
+            }
+        }
+        search.addTextChangedListener(object:TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){updateList()}
+            override fun afterTextChanged(s:Editable?){}
+        })
+        list.setOnItemClickListener{_,_,position,_->
+            val item=filtered[position]
+            play(item)
+            view.player=player
+            updateList()
+        }
+        list.setOnItemLongClickListener{_,_,position,_ ->
+            val item=filtered[position]
+            play(item);view.player=player;fullScreen();true
+        }
+        updateList()
+        activity.setContentView(root)
+    }
     fun showCatalog(type:String) {
+        stopPlayback()
         currentSection=type
+        lastCategoryType=type
         val title=when(type){"live"->loc("Canlı TV","Live TV");"vod"->loc("Filmler","Movies");else->loc("Diziler","Series")}
         val root=base(title)
         val listing=cache[type] ?: IptvListing(emptyList(),emptyList())
@@ -394,13 +564,15 @@ class ProExperience(
     }
     fun handleBack() {
         when(currentSection) {
-            "detail" -> showCatalog(returnType)
-            "home" -> onAccounts()
-            else -> home()
+            "detail" -> {stopPlayback();showCatalog(returnType)}
+            "categories" -> navigateHome()
+            "home" -> confirmExit()
+            "live", "vod", "series" -> {stopPlayback();showCategories(currentSection)}
+            else -> navigateHome()
         }
     }
     fun pause(){player?.pause()}
-    fun release(){fullscreen?.dismiss();player?.release();player=null}
+    fun release(){stopPlayback()}
 }
 
 private class DoubleTapHandler(
