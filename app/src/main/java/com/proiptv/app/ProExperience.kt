@@ -92,6 +92,7 @@ class ProExperience(
     private var manualTrackChoice=false
     private var currentVideoFormat="fit"
     private val visibility=ContentRules(activity,server,user)
+    private val subtitles=SubtitlePrefs(activity)
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
@@ -527,6 +528,7 @@ class ProExperience(
         right.addView(label(loc("Canlı Önizleme","Live Preview"),16f,true))
         space(right,8)
         val view=PlayerView(activity).apply{useController=true;setBackgroundColor(Color.BLACK)}
+        subtitles.apply(view)
         preview=view
         view.player=player
         right.addView(view,LinearLayout.LayoutParams(-1,0,1f))
@@ -652,6 +654,7 @@ class ProExperience(
             top.addView(button("⛶"){fullScreen()},LinearLayout.LayoutParams(dp(55),dp(40)))
             previewColumn.addView(top)
             preview=PlayerView(activity).apply{useController=true}
+            preview?.let{subtitles.apply(it)}
             previewColumn.addView(preview,LinearLayout.LayoutParams(-1,dp(164)))
             preview?.setOnClickListener{fullScreen()}
             preview?.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
@@ -1075,6 +1078,7 @@ class ProExperience(
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val frame=FrameLayout(activity).apply{setBackgroundColor(Color.BLACK)}
         val video=PlayerView(activity).apply{useController=false;player=exo}
+        subtitles.apply(video)
         applyVideoFormat(video)
         fullscreenView=video
         frame.addView(video,FrameLayout.LayoutParams(-1,-1))
@@ -1357,6 +1361,137 @@ class ProExperience(
         activity.setContentView(root)
     }
 
+    private fun subtitleAppearance(){
+        val (root,right)=settingsShell("playback")
+        val scroll=ScrollView(activity).apply{isVerticalScrollBarEnabled=false}
+        val body=col(10)
+        scroll.addView(body)
+        right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        body.addView(label(loc("ALTYAZI GÖRÜNÜMÜ","SUBTITLE APPEARANCE"),21f,true,0xFFDDB4FF.toInt()))
+        space(body,8)
+        val preview=label(loc("Hayat bazen yeni bir başlangıçtır.","Life can be a new beginning."),
+            20f,true).apply{
+            gravity=Gravity.CENTER
+            setPadding(dp(15),dp(15),dp(15),dp(15))
+        }
+        val sample=FrameLayout(activity).apply{background=bg(0xFF111B2E.toInt(),12f)}
+        sample.addView(preview,FrameLayout.LayoutParams(-1,dp(102),Gravity.BOTTOM))
+        body.addView(sample,LinearLayout.LayoutParams(-1,dp(153)))
+        fun refreshPreview(){
+            preview.setTextColor(subtitles.foreground)
+            preview.textSize=listOf(14f,19f,25f,31f)[subtitles.size]
+            preview.setTypeface(null,if(subtitles.bold)Typeface.BOLD else Typeface.NORMAL)
+            val color=subtitles.background
+            preview.setBackgroundColor(if(subtitles.backgroundEnabled)
+                Color.argb(subtitles.opacity*255/100,Color.red(color),Color.green(color),Color.blue(color))
+                else Color.TRANSPARENT)
+            preview.setShadowLayer(if(subtitles.edge==0)0f else dp(2).toFloat(),
+                1f,1f,Color.BLACK)
+        }
+        fun colorPicker(title:String,background:Boolean){
+            body.addView(label(title,16f,true,0xFFE0C2FA.toInt()))
+            val colors=listOf(Color.WHITE,Color.YELLOW,0xFFCACACA.toInt(),Color.BLACK,
+                0xFF8A2BE2.toInt(),Color.BLUE,Color.RED,Color.GREEN)
+            val choices=row()
+            colors.forEach{color->
+                val chip=button("●",if(background)subtitles.background==color else subtitles.foreground==color){
+                    if(background)subtitles.background=color else subtitles.foreground=color
+                    subtitleAppearance()
+                }
+                chip.setTextColor(color)
+                choices.addView(chip,LinearLayout.LayoutParams(0,dp(43),1f).apply{leftMargin=dp(2)})
+            }
+            body.addView(choices)
+            val custom=row()
+            val entry=EditText(activity).apply{
+                hint="#RRGGBB"
+                setSingleLine(true);setTextColor(WHITE);setHintTextColor(SOFT)
+                textSize=13f
+                background=bg(0xFF2A1A3D.toInt(),10f)
+                setPadding(dp(12),0,dp(10),0)
+            }
+            custom.addView(entry,LinearLayout.LayoutParams(0,dp(45),1f))
+            custom.addView(button(loc("Özel Renk","Custom Color")){
+                try{
+                    val chosen=Color.parseColor(entry.text.toString().trim())
+                    if(background)subtitles.background=chosen else subtitles.foreground=chosen
+                    subtitleAppearance()
+                }catch(_:Exception){
+                    Toast.makeText(activity,loc("Renk kodu geçersiz","Invalid color code"),
+                        Toast.LENGTH_SHORT).show()
+                }
+            },LinearLayout.LayoutParams(dp(165),dp(45)).apply{leftMargin=dp(7)})
+            body.addView(custom)
+            space(body,8)
+        }
+        refreshPreview()
+        body.addView(label(loc("Hazır stiller","Presets"),16f,true,0xFFE0C2FA.toInt()))
+        val presets=row()
+        listOf("Sinematik" to 0,"Klasik" to 1,"Sarı" to 2,"Mor" to 3).forEach{(title,id)->
+            presets.addView(button(title){
+                subtitles.foreground=if(id==2)Color.YELLOW else Color.WHITE
+                subtitles.background=if(id==3)0xFF39165A.toInt() else Color.BLACK
+                subtitles.backgroundEnabled=id==1||id==3
+                subtitles.edge=if(id==1)0 else 1
+                subtitleAppearance()
+            },LinearLayout.LayoutParams(0,dp(43),1f).apply{leftMargin=dp(3)})
+        }
+        body.addView(presets)
+        colorPicker(loc("Yazı rengi","Text color"),false)
+        colorPicker(loc("Zemin rengi","Background color"),true)
+        val check=CheckBox(activity).apply{
+            text=loc("Altyazı zemini açık","Enable subtitle background")
+            setTextColor(WHITE)
+            isChecked=subtitles.backgroundEnabled
+            setOnCheckedChangeListener{_,yes->subtitles.backgroundEnabled=yes;refreshPreview()}
+        }
+        body.addView(check)
+        body.addView(label(loc("Zemin saydamlığı","Background opacity"),15f,true))
+        val opacity=SeekBar(activity).apply{max=100;progress=subtitles.opacity}
+        opacity.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+            override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean){
+                if(fromUser){subtitles.opacity=value;refreshPreview()}
+            }
+            override fun onStartTrackingTouch(bar:SeekBar?){}
+            override fun onStopTrackingTouch(bar:SeekBar?){}
+        })
+        body.addView(opacity)
+        body.addView(label(loc("Yazı boyutu","Text size"),15f,true))
+        val sizes=row()
+        listOf(loc("Küçük","Small"),loc("Normal","Normal"),
+            loc("Büyük","Large"),loc("Çok Büyük","XL")).forEachIndexed{index,title->
+            sizes.addView(button(title,subtitles.size==index){
+                subtitles.size=index;subtitleAppearance()
+            },LinearLayout.LayoutParams(0,dp(47),1f).apply{leftMargin=dp(4)})
+        }
+        body.addView(sizes)
+        val weight=CheckBox(activity).apply{
+            text=loc("Kalın yazı","Bold text");setTextColor(WHITE)
+            isChecked=subtitles.bold
+            setOnCheckedChangeListener{_,yes->subtitles.bold=yes;refreshPreview()}
+        }
+        body.addView(weight)
+        body.addView(label(loc("Yazı kenarlığı / gölge","Outline / shadow"),15f,true))
+        val edges=row()
+        listOf(loc("Yok","None"),loc("İnce","Outline"),
+            loc("Gölge","Shadow"),loc("Kalın","Bold Edge")).forEachIndexed{index,title->
+            edges.addView(button(title,subtitles.edge==index){
+                subtitles.edge=index;subtitleAppearance()
+            },LinearLayout.LayoutParams(0,dp(47),1f).apply{leftMargin=dp(4)})
+        }
+        body.addView(edges)
+        space(body,8)
+        body.addView(button(loc("Varsayılan Olarak Kaydet","Save as Default"),true){
+            Toast.makeText(activity,loc("Altyazı ayarları kaydedildi",
+                "Subtitle preferences saved"),Toast.LENGTH_SHORT).show()
+            settingsPage("playback")
+        },LinearLayout.LayoutParams(-1,dp(47)))
+        body.addView(button(loc("Varsayılanlara Dön","Reset Defaults")){
+            subtitles.reset();subtitleAppearance()
+        },LinearLayout.LayoutParams(-1,dp(43)))
+        activity.setContentView(root)
+    }
+
     private fun settingsPage(section:String) {
         val (root,right)=settingsShell(section)
         val content=col(14)
@@ -1382,6 +1517,10 @@ class ProExperience(
                 content.addView(label(loc("İkisi de video üzerindeki tek yarı saydam panelden yönetilir.",
                     "Both are controlled from the same translucent video panel."),
                     14f,false,SOFT))
+                space(content,14)
+                content.addView(button(loc("Altyazı Görünümü","Subtitle Appearance"),true){
+                    subtitleAppearance()
+                },LinearLayout.LayoutParams(-1,dp(54)))
             }
             "lists" -> {
                 content.addView(label(loc("LİSTE YÖNETİMİ","PLAYLIST MANAGEMENT"),
