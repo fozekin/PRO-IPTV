@@ -1248,6 +1248,115 @@ class ProExperience(
         return root to right
     }
 
+    private fun pinPrompt(create:Boolean=false,onGranted:()->Unit){
+        val entry=EditText(activity).apply{
+            hint=if(create)loc("4–6 haneli yeni PIN","New 4–6 digit PIN")
+                else loc("Koruma PIN'i","Protection PIN")
+            inputType=android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters=arrayOf(android.text.InputFilter.LengthFilter(6))
+            setSingleLine(true)
+            setPadding(dp(23),dp(15),dp(23),dp(15))
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(if(create)loc("PIN oluştur","Create PIN")
+                else loc("PIN ile kilidi aç","Unlock with PIN"))
+            .setView(entry)
+            .setNegativeButton(loc("Vazgeç","Cancel"),null)
+            .setPositiveButton(loc("Onayla","Confirm")){_,_->
+                val pin=entry.text.toString()
+                val ok=if(create)visibility.setPin(pin) else visibility.unlock(pin)
+                if(ok){if(create)Toast.makeText(activity,
+                    loc("PIN oluşturuldu","PIN saved"),Toast.LENGTH_SHORT).show();onGranted()}
+                else Toast.makeText(activity,loc("Geçersiz PIN","Invalid PIN"),Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun contentManagement(){
+        val (root,right)=settingsShell("content")
+        val scroll=ScrollView(activity).apply{isVerticalScrollBarEnabled=false}
+        val body=col(10)
+        scroll.addView(body)
+        right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        body.addView(label(loc("İÇERİK YÖNETİMİ","CONTENT MANAGEMENT"),
+            21f,true,0xFFDDB4FF.toInt()))
+        space(body,8)
+        val pinReady=visibility.hasPin()
+        body.addView(label(loc("İlgilenmediğiniz kategorileri gizleyin veya PIN ile koruyun.",
+            "Hide unused categories or protect them with a PIN."),13f,false,SOFT))
+        space(body,10)
+        val pinActions=row()
+        pinActions.addView(button(if(pinReady)loc("PIN Değiştir","Change PIN")
+            else loc("PIN Oluştur","Create PIN"),true){
+            if(pinReady)pinPrompt { pinPrompt(true){contentManagement()} }
+            else pinPrompt(true){contentManagement()}
+        },LinearLayout.LayoutParams(0,dp(48),1f))
+        pinActions.addView(button(if(visibility.unlocked())loc("Kilitle","Lock")
+            else loc("PIN ile Aç","Unlock with PIN")){
+            if(visibility.unlocked()){visibility.lock();contentManagement()}
+            else if(!visibility.hasPin())pinPrompt(true){contentManagement()}
+            else pinPrompt {contentManagement()}
+        },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(8)})
+        body.addView(pinActions)
+        space(body,10)
+        val autoCheck=CheckBox(activity).apply{
+            text=loc("XX / 18+ ve diğer yetişkin kategorilerini otomatik koru",
+                "Automatically protect XX / 18+ and other adult categories")
+            setTextColor(WHITE)
+            isChecked=visibility.autoDetect()
+            setOnCheckedChangeListener{_,checked->
+                if(visibility.hasPin() && !visibility.unlocked()) {
+                    isChecked=!checked
+                    pinPrompt {contentManagement()}
+                } else {
+                    visibility.setAutoDetect(checked)
+                    Toast.makeText(activity,loc("Tercih kaydedildi","Setting saved"),
+                        Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        body.addView(autoCheck)
+        body.addView(label(loc("Gizle: kategoriyi kaldırır • Kilitle: PIN ile korur.",
+            "Hide: removes category • Lock: protects with PIN."),12f,false,SOFT))
+        space(body,10)
+        for(type in listOf("live","vod","series")){
+            val section=when(type) {
+                "live"->loc("CANLI KANALLAR","LIVE CHANNELS")
+                "vod"->loc("FİLMLER","MOVIES")
+                else->loc("DİZİLER","SERIES")
+            }
+            body.addView(label(section,17f,true,0xFFDDB4FF.toInt()))
+            val listing=cache[type]?:IptvListing(emptyList(),emptyList())
+            for(cat in listing.categories){
+                val detected=visibility.isAdult(cat.name)
+                if(detected&&!visibility.unlocked())continue
+                val line=row()
+                val hidden=visibility.isHidden(type,cat.id)
+                val locked=visibility.isLocked(type,cat.id)
+                val name=label(cat.name,13f,false,WHITE)
+                line.addView(name,LinearLayout.LayoutParams(0,dp(48),1f))
+                line.addView(button(if(hidden)loc("Göster","Show") else loc("Gizle","Hide"),hidden){
+                    visibility.toggle(type,cat.id,false);contentManagement()
+                },LinearLayout.LayoutParams(dp(95),dp(46)))
+                line.addView(button(if(locked)loc("Aç","Unlock") else loc("Kilitle","Lock"),locked){
+                    if(!visibility.hasPin())pinPrompt(true){
+                        visibility.toggle(type,cat.id,true);contentManagement()
+                    }
+                    else if(!visibility.unlocked())pinPrompt {
+                        visibility.toggle(type,cat.id,true);contentManagement()
+                    }
+                    else {visibility.toggle(type,cat.id,true);contentManagement()}
+                },LinearLayout.LayoutParams(dp(100),dp(46)).apply{leftMargin=dp(5)})
+                body.addView(line)
+            }
+            space(body,8)
+        }
+        body.addView(label(loc("Gizleme ve koruma yalnızca bu IPTV hesabı için geçerlidir.",
+            "Hidden and protected choices apply only to this IPTV account."),
+            12f,false,SOFT))
+        activity.setContentView(root)
+    }
+
     private fun settingsPage(section:String) {
         val (root,right)=settingsShell(section)
         val content=col(14)
