@@ -14,6 +14,10 @@ import android.os.SystemClock
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.net.URL
+import java.net.HttpURLConnection
+import android.graphics.Paint
+import android.graphics.RectF
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -846,6 +850,129 @@ class ProExperience(
         panel.addView(label(loc("Liste güncelleme","List refresh"),18f,true))
         panel.addView(label(loc("Otomatik: 3 günde bir (internet bağlantısıyla)","Automatic: every 3 days (on network)"),13f,false,SOFT))
         panel.addView(button(loc("Şimdi güncelle","Refresh now"),true){refresh()},LinearLayout.LayoutParams(-1,dp(47)))
+        space(panel,12)
+        panel.addView(button(loc("🌐 İnternet Hız Testi ve IPTV Sunucu Bağlantısı","🌐 Internet Speed & IPTV Server Test"),true){networkTest()},LinearLayout.LayoutParams(-1,dp(52)))
+        activity.setContentView(root)
+    }
+
+    private fun networkTest() {
+        currentSection="speed"
+        val root=base(loc("İnternet Hız Testi","Internet Speed Test"))
+        val scroll=ScrollView(activity)
+        val panel=col(14)
+        scroll.addView(panel)
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val speed=label("0.0 Mbps",32f,true,VIOLET).apply{gravity=Gravity.CENTER}
+        panel.addView(label(loc("İNDİRME HIZI","DOWNLOAD SPEED"),17f,true).apply{gravity=Gravity.CENTER})
+        val gauge=object:View(activity) {
+            var fraction=0f
+            val brush=Paint(3).apply{strokeWidth=dp(18).toFloat();style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+            override fun onDraw(canvas:android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val size=width.coerceAtMost(height).toFloat()
+                val radius=(size*0.42f)
+                val rect=RectF(width/2f-radius,height/2f-radius,width/2f+radius,height/2f+radius)
+                brush.color=0xFF312343.toInt()
+                canvas.drawArc(rect,140f,260f,false,brush)
+                brush.color=VIOLET
+                canvas.drawArc(rect,140f,260f*fraction.coerceIn(0f,1f),false,brush)
+            }
+        }
+        panel.addView(gauge,LinearLayout.LayoutParams(-1,dp(170)))
+        panel.addView(speed)
+        val upload=label(loc("Yükleme: —","Upload: —"),17f,true)
+        val ping=label("Ping: —",17f,true)
+        panel.addView(upload)
+        panel.addView(ping)
+        space(panel,10)
+        panel.addView(label(loc("IPTV SUNUCU BAĞLANTISI","IPTV SERVER CONNECTION"),17f,true))
+        val serverState=label(loc("Henüz test edilmedi","Not tested yet"),15f,false,SOFT)
+        panel.addView(serverState)
+        val result=label("",13f,false,SOFT)
+        panel.addView(result)
+        val start=button(loc("▶ HIZ TESTİNİ BAŞLAT","▶ START SPEED TEST"),true){}
+        panel.addView(start,LinearLayout.LayoutParams(-1,dp(54)))
+        val serverButton=button(loc("Sunucuyu Test Et","Test Server")){}
+        panel.addView(serverButton,LinearLayout.LayoutParams(-1,dp(50)))
+        var running=false
+        fun testServer(){
+            if(running)return
+            serverState.text=loc("Bağlantı kontrol ediliyor...","Checking connection...")
+            Thread {
+                val began=SystemClock.elapsedRealtime()
+                val answer=try {
+                    IptvData.validate(server,user,pass)
+                    val ms=SystemClock.elapsedRealtime()-began
+                    loc("Bağlı • Yanıt: ","Connected • Response: ")+ms+" ms"
+                } catch(e:Exception){loc("Bağlantı kurulamadı: ","Connection failed: ")+(e.message?:"")}
+                activity.runOnUiThread{serverState.text=answer}
+            }.start()
+        }
+        serverButton.setOnClickListener{testServer()}
+        start.setOnClickListener{
+            if(running)return@setOnClickListener
+            running=true
+            result.text=loc("İndirme hızı ölçülüyor...","Measuring download...")
+            speed.text="0.0 Mbps";gauge.fraction=0f;gauge.invalidate()
+            Thread{
+                var down:Double?=null
+                var up:Double?=null
+                var latency:Long?=null
+                try{
+                    val t=SystemClock.elapsedRealtime()
+                    val con=URL("https://speed.cloudflare.com/cdn-cgi/trace").openConnection() as HttpURLConnection
+                    con.connectTimeout=5000;con.readTimeout=5000
+                    try{con.inputStream.use{it.readBytes()};latency=SystemClock.elapsedRealtime()-t}finally{con.disconnect()}
+                }catch(_:Exception){}
+                try{
+                    val conn=URL("https://speed.cloudflare.com/__down?bytes=4000000").openConnection() as HttpURLConnection
+                    conn.connectTimeout=5000;conn.readTimeout=5000
+                    val started=SystemClock.elapsedRealtime()
+                    var totalBytes=0L
+                    try {
+                        conn.inputStream.use{stream->
+                            val buffer=ByteArray(32768)
+                            while(true){
+                                val n=stream.read(buffer)
+                                if(n<0)break
+                                totalBytes+=n
+                                val duration=(SystemClock.elapsedRealtime()-started).coerceAtLeast(1)
+                                val measured=totalBytes*8.0/duration/1000.0
+                                activity.runOnUiThread{
+                                    speed.text=String.format(Locale.US,"%.1f Mbps",measured)
+                                    gauge.fraction=(measured/200.0).toFloat().coerceIn(0f,1f)
+                                    gauge.invalidate()
+                                }
+                            }
+                        }
+                    }finally{conn.disconnect()}
+                    val elapsed=(SystemClock.elapsedRealtime()-started).coerceAtLeast(1)
+                    if(totalBytes>0)down=totalBytes*8.0/elapsed/1000.0
+                }catch(_:Exception){}
+                activity.runOnUiThread{result.text=loc("Yükleme hızı ölçülüyor...","Measuring upload...")}
+                try {
+                    val conn=URL("https://speed.cloudflare.com/__up").openConnection() as HttpURLConnection
+                    conn.requestMethod="POST";conn.doOutput=true;conn.connectTimeout=5000;conn.readTimeout=5000
+                    conn.setRequestProperty("Content-Type","application/octet-stream")
+                    val bytes=ByteArray(500000)
+                    val started=SystemClock.elapsedRealtime()
+                    try {
+                        conn.outputStream.use{it.write(bytes)}
+                        if(conn.responseCode in 200..299) {
+                            val elapsed=(SystemClock.elapsedRealtime()-started).coerceAtLeast(1)
+                            up=bytes.size*8.0/elapsed/1000.0
+                        }
+                    }finally{conn.disconnect()}
+                }catch(_:Exception){}
+                activity.runOnUiThread{
+                    running=false
+                    speed.text=if(down!=null)String.format(Locale.US,"%.1f Mbps",down) else loc("Ölçülemedi","Unavailable")
+                    upload.text=loc("Yükleme: ","Upload: ")+(if(up!=null)String.format(Locale.US,"%.1f Mbps",up) else "—")
+                    ping.text="Ping: "+(latency?.toString()?.plus(" ms")?:"—")
+                    result.text=loc("Test tamamlandı. Sonuçlar bu bağlantının ölçümüdür.","Test complete. Results reflect this connection.")
+                }
+            }.start()
+        }
         activity.setContentView(root)
     }
     private fun persistLanguage(){
