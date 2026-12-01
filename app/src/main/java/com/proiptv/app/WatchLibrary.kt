@@ -14,11 +14,14 @@ class WatchLibrary(context:Context,server:String,user:String) {
     data class Position(val parentType:String,val parentId:String,val episodeId:String,
         val season:Int,val milliseconds:Long,val duration:Long,val updated:Long)
     private fun key(type:String,id:String)="$type:$id"
-    fun position(type:String,id:String):Position?=try {
-        val v=JSONObject(prefs.getString("progress_"+key(type,id),null)?:return null)
-        Position(type,id,v.optString("episode"),v.optInt("season",0),
-            v.optLong("position"),v.optLong("duration"),v.optLong("updated"))
-    }catch(_:Exception){null}
+    fun position(type:String,id:String):Position? {
+        return try {
+            val stored=prefs.getString("progress_"+key(type,id),null)?:return null
+            val v=JSONObject(stored)
+            Position(type,id,v.optString("episode"),v.optInt("season",0),
+                v.optLong("position"),v.optLong("duration"),v.optLong("updated"))
+        }catch(_:Exception){null}
+    }
     fun save(type:String,id:String,episodeId:String,season:Int,pos:Long,duration:Long) {
         if(type !in listOf("vod","series") || id.isBlank() || pos<5000L)return
         if(duration>0 && pos>=duration*95/100){remove(type,id);return}
