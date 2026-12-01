@@ -34,8 +34,8 @@ object IptvData {
 
     fun download(url:String):String {
         val conn=URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout=15000
-        conn.readTimeout=30000
+        conn.connectTimeout=5000
+        conn.readTimeout=5000
         conn.setRequestProperty("Accept","application/json")
         conn.setRequestProperty("User-Agent","PRO-IPTV/0.7 Android")
         try {
@@ -71,15 +71,33 @@ object IptvData {
         tmp.writeText(json.toString())
         if(!tmp.renameTo(file)){file.writeText(tmp.readText());tmp.delete()}
     }
-    fun updateAll(context:Context,server:String,user:String,pass:String) {
-        validate(server,user,pass)
-        for(type in listOf("live","vod","series")) {
-            try { write(context,server,user,type,fetchListing(server,user,pass,type)) }
-            catch(e:Exception) { if(type=="live" && read(context,server,user,type).items.isEmpty()) throw e }
+    fun updateAll(
+        context:Context,server:String,user:String,pass:String,
+        progress:((type:String,count:Int,completed:Int)->Unit)?=null
+    ) {
+        val profile=JSONObject(download(api(server,user,pass))).optJSONObject("user_info")
+            ?: error("Sunucu yanıt vermedi.")
+        if(profile.optString("auth")!="1")error("Hesap doğrulanamadı.")
+        val expiry=profile.optLong("exp_date",0L)
+        val pending=HashMap<String,JSONObject>()
+        for((index,type) in listOf("live","vod","series").withIndex()) {
+            try {
+                val received=fetchListing(server,user,pass,type)
+                pending[type]=received
+                progress?.invoke(type,received.optJSONArray("items")?.length()?:0,index+1)
+            } catch(e:Exception) {
+                if(type=="live")throw e
+                progress?.invoke(type,read(context,server,user,type).items.size,index+1)
+            }
         }
+        // Replace cached entries only after all required downloads succeed.
+        for((type,data) in pending)write(context,server,user,type,data)
         context.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).edit()
-            .putLong("updated_${key(server,user)}",System.currentTimeMillis()).apply()
+            .putLong("updated_${key(server,user)}",System.currentTimeMillis())
+            .putLong("expiry_${key(server,user)}",expiry).apply()
     }
+    fun expiry(context:Context,server:String,user:String):Long =
+        context.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getLong("expiry_${key(server,user)}",0L)
     fun lastUpdated(context:Context,server:String,user:String):Long=
         context.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getLong("updated_${key(server,user)}",0)
     fun parse(data:JSONObject,type:String):IptvListing {
