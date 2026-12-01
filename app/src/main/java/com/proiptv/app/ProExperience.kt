@@ -890,40 +890,80 @@ class ProExperience(
         val s=ms.coerceAtLeast(0L)/1000
         return String.format(Locale.getDefault(),"%02d:%02d:%02d",s/3600,(s/60)%60,s%60)
     }
+    private fun settingsShell(section:String):Pair<LinearLayout,LinearLayout>{
+        currentSection=if(section=="speed")"speed" else "settings"
+        val root=col(12).apply{background=premiumGradient()}
+        root.addView(brandedTop())
+        val layout=row()
+        root.addView(layout,LinearLayout.LayoutParams(-1,0,1f))
+        val side=col(6).apply{background=bg(0xC9191028.toInt())}
+        val menu=listOf(
+            "Genel Ayarlar","Oynatma Ayarları","Liste Yönetimi",
+            "Liste Güncelle","İnternet Hız Testi","Hakkında"
+        )
+        menu.forEachIndexed{index,title->
+            val chosen=(section=="speed"&&index==4)||(section=="general"&&index==0)
+            val option=button(title,chosen){
+                when(index){
+                    0,1,2,5->settings()
+                    3->refresh()
+                    4->networkTest()
+                }
+            }
+            side.addView(option,LinearLayout.LayoutParams(-1,0,1f).apply{
+                topMargin=dp(3);bottomMargin=dp(3)
+            })
+        }
+        layout.addView(side,LinearLayout.LayoutParams(0,-1,0.26f))
+        val right=col(9).apply{background=bg(0x8C130E20.toInt())}
+        layout.addView(right,LinearLayout.LayoutParams(0,-1,0.74f).apply{leftMargin=dp(12)})
+        return root to right
+    }
+
     fun settings() {
-        currentSection="settings"
-        val root=base(loc("Ayarlar","Settings"))
-        val panel=col(14).apply{background=bg(SURFACE)}
-        root.addView(panel)
-        panel.addView(label(loc("Dil ayarı","Language"),18f,true))
-        panel.addView(button(if (language=="tr") "Türkçe  ✓" else "Türkçe") {
-            language="tr";persistLanguage();settings()
-        },LinearLayout.LayoutParams(-1,dp(47)))
-        panel.addView(button(if (language=="en") "English  ✓" else "English") {
-            language="en";persistLanguage();settings()
-        },LinearLayout.LayoutParams(-1,dp(47)))
-        space(panel,16)
-        panel.addView(label(loc("Kullanıcı hesap bilgileri","Account information"),18f,true))
-        panel.addView(label(loc("Kullanıcı adı: ","Username: ")+user,14f))
-        panel.addView(label(loc("Sağlayıcı: ","Provider: ") + (if(server=="http://150431.rav6.com:80") loc("Varsayılan","Default") else "XtreamTV+"),13f,false,SOFT))
-        panel.addView(button(loc("Hesapları görüntüle / değiştir","View / switch accounts")){onAccounts()},LinearLayout.LayoutParams(-1,dp(47)))
-        panel.addView(button(loc("Yeni kullanıcı ekle","Add new user")){onAddAccount()},LinearLayout.LayoutParams(-1,dp(47)))
-        space(panel,16)
-        panel.addView(label(loc("Liste güncelleme","List refresh"),18f,true))
-        panel.addView(label(loc("Otomatik: 3 günde bir (internet bağlantısıyla)","Automatic: every 3 days (on network)"),13f,false,SOFT))
-        panel.addView(button(loc("Şimdi güncelle","Refresh now"),true){refresh()},LinearLayout.LayoutParams(-1,dp(47)))
+        val (root,right)=settingsShell("general")
+        val scroll=ScrollView(activity).apply{isFillViewport=true}
+        val panel=col(10)
+        scroll.addView(panel)
+        right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        panel.addView(label(loc("GENEL AYARLAR","GENERAL SETTINGS"),23f,true,0xFFD9A7FF.toInt()))
         space(panel,12)
-        panel.addView(button(loc("🌐 İnternet Hız Testi ve IPTV Sunucu Bağlantısı","🌐 Internet Speed & IPTV Server Test"),true){networkTest()},LinearLayout.LayoutParams(-1,dp(52)))
+        panel.addView(label(loc("Dil","Language"),17f,true))
+        val langs=row()
+        langs.addView(button(if(language=="tr")"✓ Türkçe" else "Türkçe",language=="tr"){
+            language="tr";persistLanguage();settings()
+        },LinearLayout.LayoutParams(0,dp(48),1f))
+        langs.addView(button(if(language=="en")"✓ English" else "English",language=="en"){
+            language="en";persistLanguage();settings()
+        },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(9)})
+        panel.addView(langs)
+        space(panel,16)
+        panel.addView(label(loc("KULLANICI HESAPLARI","USER ACCOUNTS"),17f,true,0xFFD9A7FF.toInt()))
+        panel.addView(label(loc("Kullanıcı: ","Username: ")+user,14f))
+        panel.addView(label(loc("Sağlayıcı: ","Provider: ")+
+            (if(server=="http://150431.rav6.com:80")loc("Varsayılan","Default") else "XtreamTV+"),
+            13f,false,SOFT))
+        val accounts=row()
+        accounts.addView(button(loc("Hesapları Yönet","Manage Accounts")){onAccounts()},
+            LinearLayout.LayoutParams(0,dp(47),1f))
+        accounts.addView(button(loc("Kullanıcı Ekle","Add User")){onAddAccount()},
+            LinearLayout.LayoutParams(0,dp(47),1f).apply{leftMargin=dp(8)})
+        panel.addView(accounts)
+        space(panel,15)
+        panel.addView(label(loc("LİSTE GÜNCELLEME","PLAYLIST UPDATES"),17f,true,0xFFD9A7FF.toInt()))
+        panel.addView(label(loc("Otomatik: 72 saatte bir","Automatic: every 72 hours"),13f,false,SOFT))
+        panel.addView(button(loc("Şimdi Güncelle","Refresh Now"),true){refresh()},
+            LinearLayout.LayoutParams(-1,dp(48)))
         activity.setContentView(root)
     }
 
     private fun networkTest() {
         currentSection="speed"
-        val root=base(loc("İnternet Hız Testi","Internet Speed Test"))
+        val (root,right)=settingsShell("speed")
         val scroll=ScrollView(activity)
         val panel=col(14)
         scroll.addView(panel)
-        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        right.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val speed=label("0.0 Mbps",32f,true,VIOLET).apply{gravity=Gravity.CENTER}
         panel.addView(label(loc("İNDİRME HIZI","DOWNLOAD SPEED"),17f,true).apply{gravity=Gravity.CENTER})
         val gauge=object:View(activity) {
