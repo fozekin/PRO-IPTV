@@ -198,24 +198,205 @@ class MainActivity : Activity() {
         cards.getChildAt(0)?.requestFocus()
     }
 
+    private fun uiLanguage(tr:String,en:String):String =
+        if(getSharedPreferences("pro_iptv",MODE_PRIVATE).getString("language","tr")=="en")en else tr
+
     private fun showAccountManager() {
-        val labels=accounts.map { it.username+"  •  "+(if(it.server==XTREAMTV_SERVER)"Varsayılan" else "XtreamTV+") }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("Silinecek hesabı seçin")
-            .setItems(labels) { _, index ->
-                val account=accounts.getOrNull(index)?:return@setItems
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Hesabı sil?")
-                    .setMessage(account.username+" adlı hesabın cihazdaki kaydı silinecek.")
-                    .setNegativeButton("Vazgeç",null)
-                    .setPositiveButton("Sil"){_,_->
-                        credentialStore.edit().remove(passwordKey(account)).apply()
-                        accounts.remove(account)
-                        saveAccounts()
-                        if(accounts.isEmpty())showProviderChoice()
-                        else showEntry()
-                    }.show()
+        val scroll=ScrollView(this).apply{background=PremiumBackdrop();isFillViewport=true}
+        val page=column()
+        scroll.addView(page)
+        page.addView(text(uiLanguage("HESAPLARI YÖNET","MANAGE ACCOUNTS"),27f,TEXT,true))
+        spacer(page,7)
+        page.addView(text(uiLanguage("Kayıtlı hesaplar: ","Saved accounts: ")+accounts.size+"/2",
+            15f,MUTED))
+        spacer(page,14)
+        if(accounts.isEmpty())page.addView(text(uiLanguage("Henüz hesap eklenmedi.",
+            "No account saved yet."),16f,MUTED))
+        for(account in accounts.toList()){
+            val panel=column().apply {
+                background=NeonCardDrawable(false)
+                setPadding(dp(20),dp(13),dp(20),dp(13))
             }
-            .setNegativeButton("Geri",null).show()
+            panel.addView(text(account.username,21f,TEXT,true))
+            panel.addView(text(if(normalizedDefaultProvider(account.server))
+                uiLanguage("Varsayılan Sağlayıcı","Default Provider") else "XtreamTV+",
+                13f,MUTED))
+            val status=text(uiLanguage("Hesap bilgileri yükleniyor...",
+                "Loading account information..."),13f,MUTED)
+            spacer(panel,7)
+            panel.addView(status)
+            spacer(panel,10)
+            val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+            actions.addView(button(uiLanguage("Detaylar","Details")){
+                showAccountDetails(account)
+            },LinearLayout.LayoutParams(0,dp(46),1f))
+            actions.addView(button(uiLanguage("Düzenle","Edit")){
+                editAccount(account)
+            },LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(7)})
+            actions.addView(button(uiLanguage("Sil","Delete")){
+                confirmDeleteAccount(account)
+            },LinearLayout.LayoutParams(0,dp(46),1f).apply{leftMargin=dp(7)})
+            panel.addView(actions)
+            page.addView(panel,LinearLayout.LayoutParams(-1,-2))
+            spacer(page,9)
+            val secret=readEncryptedPassword(account)
+            if(secret.isNullOrBlank()){
+                status.text=uiLanguage("Durum ve tarih bilgileri için hesaba giriş gerekiyor.",
+                    "Sign in to retrieve account status and dates.")
+            }else Thread{
+                val info=try{
+                    JSONObject(IptvData.download(IptvData.api(account.server,account.username,secret)))
+                        .optJSONObject("user_info")
+                }catch(_:Exception){null}
+                runOnUiThread{
+                    if(!isFinishing)status.text=if(info==null)
+                        uiLanguage("Durum doğrulanamadı","Status could not be verified")
+                    else {
+                        val active=info.optString("status","Unknown")
+                        val expires=formatAccountDate(info.optString("exp_date"))
+                        uiLanguage("Durum: ","Status: ")+active+
+                            "  •  "+uiLanguage("Bitiş: ","Expiry: ")+expires
+                    }
+                }
+            }.start()
+        }
+        if(accounts.size<2){
+            page.addView(button(uiLanguage("+ Yeni Hesap Ekle","+ Add Account"),true){
+                accountUser="";accountServer="";accountPassword="";showProviderChoice()
+            },LinearLayout.LayoutParams(-1,dp(50)))
+            spacer(page,10)
+        }
+        page.addView(button(uiLanguage("Geri","Back")) {
+            if(experience!=null)experience?.settings() else showEntry()
+        },LinearLayout.LayoutParams(-1,dp(48)))
+        setContentView(scroll)
+    }
+
+    private fun formatAccountDate(raw:String):String{
+        val seconds=raw.toLongOrNull() ?: return uiLanguage("Bilgi bulunamadı","Unavailable")
+        if(seconds<=0)return uiLanguage("Bilgi bulunamadı","Unavailable")
+        return java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",
+            java.util.Locale.getDefault()).format(java.util.Date(seconds*1000L))
+    }
+
+    private fun showAccountDetails(account:Account){
+        val details=column().apply{background=PremiumBackdrop()}
+        details.addView(text(account.username,24f,TEXT,true))
+        details.addView(text(uiLanguage("Sağlayıcı: ","Provider: ")+
+            (if(normalizedDefaultProvider(account.server))uiLanguage("Varsayılan","Default")
+                else account.server),15f,MUTED))
+        spacer(details,9)
+        val information=text(uiLanguage("Hesap bilgileri kontrol ediliyor...",
+            "Checking account details..."),15f,TEXT)
+        details.addView(information)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(uiLanguage("Hesap Detayları","Account Details"))
+            .setView(details)
+            .setPositiveButton(uiLanguage("Kapat","Close"),null)
+            .setNeutralButton(uiLanguage("Düzenle","Edit")){_,_->editAccount(account)}
+            .show()
+        val secret=readEncryptedPassword(account)
+        if(secret.isNullOrBlank()){
+            information.text=uiLanguage("Tarih ve durum sorgusu için kayıtlı parola bulunamadı. " +
+                "Parola hiçbir yerde görüntülenmez.",
+                "No stored password. Account status and dates cannot be checked. " +
+                "Passwords are never displayed.")
+            return
+        }
+        Thread{
+            val info=try{
+                JSONObject(IptvData.download(IptvData.api(account.server,account.username,secret)))
+                    .optJSONObject("user_info")
+            }catch(_:Exception){null}
+            runOnUiThread{
+                if(info==null){
+                    information.text=uiLanguage("Sunucu bilgileri alınamadı.","Provider information unavailable.")
+                }else{
+                    val state=info.optString("status","Unknown")
+                    val active=state.equals("Active",true)
+                    val exp=info.optLong("exp_date",0)
+                    val stateLabel=if(active && (exp<=0||exp*1000>System.currentTimeMillis()))
+                        uiLanguage("Aktif","Active") else uiLanguage("Pasif","Inactive")
+                    information.text=uiLanguage("Kullanıcı Adı: ","Username: ")+account.username+
+                        "\n"+uiLanguage("Başlangıç: ","Start: ")+formatAccountDate(info.optString("created_at"))+
+                        "\n"+uiLanguage("Bitiş: ","Expiry: ")+formatAccountDate(info.optString("exp_date"))+
+                        "\n"+uiLanguage("Durum: ","Status: ")+stateLabel+
+                        "\n"+uiLanguage("Şifre gizlidir.","Password hidden.")
+                }
+            }
+        }.start()
+    }
+
+    private fun confirmDeleteAccount(account:Account){
+        android.app.AlertDialog.Builder(this)
+            .setTitle(uiLanguage("Hesabı sil?","Delete account?"))
+            .setMessage(account.username+uiLanguage(" cihazdan silinecek. IPTV sağlayıcısındaki hesap silinmez.",
+                " will be removed from this device, not from the IPTV provider."))
+            .setNegativeButton(uiLanguage("Vazgeç","Cancel"),null)
+            .setPositiveButton(uiLanguage("Sil","Delete")){_,_->
+                credentialStore.edit().remove(passwordKey(account)).apply()
+                accounts.remove(account);saveAccounts();showAccountManager()
+            }.show()
+    }
+
+    private fun editAccount(old:Account){
+        val content=column().apply{background=PremiumBackdrop()}
+        val username=field(uiLanguage("Kullanıcı Adı","Username")).apply{setText(old.username)}
+        val server=field(uiLanguage("Sağlayıcı URL","Provider URL")).apply{setText(old.server)}
+        val password=field(uiLanguage("Yeni parola (boş bırakılırsa mevcut)","New password (optional)"),true)
+        content.addView(text(uiLanguage("Kullanıcı Adı","Username"),13f,MUTED))
+        content.addView(username)
+        spacer(content,8)
+        content.addView(text(uiLanguage("Sağlayıcı adresi","Provider address"),13f,MUTED))
+        content.addView(server)
+        spacer(content,8)
+        content.addView(text(uiLanguage("Yeni parola (gösterilmez)","New password (hidden)"),13f,MUTED))
+        content.addView(password)
+        val dialog=android.app.AlertDialog.Builder(this)
+            .setTitle(uiLanguage("Hesabı Düzenle","Edit Account"))
+            .setView(content)
+            .setNegativeButton(uiLanguage("Vazgeç","Cancel"),null)
+            .setPositiveButton(uiLanguage("Kaydet","Save"),null).create()
+        dialog.setOnShowListener{
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                val newName=username.text.toString().trim()
+                val newServer=try{normalizeServer(server.text.toString())}
+                    catch(_:Exception){Toast.makeText(this,uiLanguage("Adres geçersiz","Invalid URL"),Toast.LENGTH_SHORT).show();return@setOnClickListener}
+                val secret=password.text.toString().ifBlank{readEncryptedPassword(old).orEmpty()}
+                if(newName.isBlank()||secret.isBlank()){
+                    Toast.makeText(this,uiLanguage("Kullanıcı adı ve parola gerekli","Username and password required"),
+                        Toast.LENGTH_LONG).show();return@setOnClickListener
+                }
+                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=false
+                Thread{
+                    val error=try{IptvData.validate(newServer,newName,secret);null}
+                        catch(e:Exception){e.message?:"Connection failed"}
+                    runOnUiThread{
+                        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=true
+                        if(error!=null){
+                            Toast.makeText(this,error,Toast.LENGTH_LONG).show()
+                        }else{
+                            val replacement=Account(newName,newServer)
+                            if(replacement!=old && accounts.contains(replacement)){
+                                Toast.makeText(this,uiLanguage("Bu hesap zaten kayıtlı","Already saved"),
+                                    Toast.LENGTH_LONG).show()
+                                return@runOnUiThread
+                            }
+                            val index=accounts.indexOf(old)
+                            if(index>=0){
+                                accounts[index]=replacement
+                                credentialStore.edit().remove(passwordKey(old)).apply()
+                                writeEncryptedPassword(replacement,secret)
+                                saveAccounts()
+                            }
+                            dialog.dismiss()
+                            showAccountManager()
+                        }
+                    }
+                }.start()
+            }
+        }
+        dialog.show()
     }
 
     private fun showProviderChoice() {
@@ -448,7 +629,7 @@ class MainActivity : Activity() {
                     }
                     experience?.release()
                     experience = ProExperience(this,accountServer,accountUser,accountPassword,
-                        onAccounts = { showEntry() },
+                        onAccounts = { showAccountManager() },
                         onAddAccount = { accountUser = ""; accountServer = ""; accountPassword = ""; showProviderChoice() })
                     experience?.home()
                 }
