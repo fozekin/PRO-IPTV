@@ -649,11 +649,13 @@ class ProExperience(
         }
         miniPlayer.addView(miniTapLayer,FrameLayout.LayoutParams(-1,-1))
         var updateMiniPause:()->Unit={}
+        var showMiniPause:()->Unit={}
         val miniPause=button("⏸") {
             player?.let { exo ->
                 if(exo.playWhenReady)exo.pause() else exo.play()
             }
             updateMiniPause()
+            showMiniPause()
         }.apply {
             alpha=0.60f
             contentDescription=loc("Oynat veya duraklat","Play or pause")
@@ -663,16 +665,31 @@ class ProExperience(
             miniPause.text=if(player?.playWhenReady==false)"▶" else "⏸"
             miniPause.contentDescription=if(player?.playWhenReady==false)
                 loc("Oynat","Play") else loc("Duraklat","Pause")
+            if(player?.playWhenReady==false)miniPause.visibility=View.VISIBLE
         }
         miniPlayer.addView(miniPause,FrameLayout.LayoutParams(dp(58),dp(52),Gravity.CENTER))
-        miniPause.setOnHoverListener { _,event ->
-            when(event.actionMasked){
-                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> miniPause.alpha=1f
-                MotionEvent.ACTION_HOVER_EXIT -> miniPause.alpha=0.60f
+        var miniPauseHide:Runnable?=null
+        showMiniPause={
+            miniPause.visibility=View.VISIBLE
+            miniPauseHide?.let{uiHandler.removeCallbacks(it)}
+            miniPauseHide=Runnable{
+                if(player?.playWhenReady!=false)miniPause.visibility=View.GONE
             }
+            uiHandler.postDelayed(miniPauseHide!!,2300L)
+        }
+        miniPause.setOnHoverListener { _,event ->
+            if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showMiniPause()
             false
         }
+        miniPlayer.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+            override fun onViewAttachedToWindow(v:View){}
+            override fun onViewDetachedFromWindow(v:View){
+                miniPauseHide?.let{uiHandler.removeCallbacks(it)}
+            }
+        })
         updateMiniPause()
+        showMiniPause()
         // BlueStacks may send hover/touch to the PlayerView child, not its parent.
         // Keep a faint fullscreen control available even without hover support.
         val fullscreenOverlay=button("⛶") { if(player!=null)fullScreen() }.apply{
@@ -688,7 +705,10 @@ class ProExperience(
         }
         val hoverHandler=View.OnHoverListener { _,event->
             when(event.actionMasked){
-                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> highlight(true)
+                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> {
+                    highlight(true)
+                    showMiniPause()
+                }
                 MotionEvent.ACTION_HOVER_EXIT -> highlight(false)
             }
             false
@@ -1443,11 +1463,13 @@ class ProExperience(
         val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
         frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
         var syncFullscreenPause:()->Unit={}
+        var showFullscreenPause:()->Unit={}
         val fullscreenPause=button("⏸") {
             player?.let { exo ->
                 if(exo.playWhenReady)exo.pause() else exo.play()
             }
             syncFullscreenPause()
+            showFullscreenPause()
         }.apply {
             alpha=0.60f
             contentDescription=loc("Oynat veya duraklat","Play or pause")
@@ -1457,16 +1479,30 @@ class ProExperience(
             fullscreenPause.text=if(player?.playWhenReady==false)"▶" else "⏸"
             fullscreenPause.contentDescription=if(player?.playWhenReady==false)
                 loc("Oynat","Play") else loc("Duraklat","Pause")
+            if(player?.playWhenReady==false)fullscreenPause.visibility=View.VISIBLE
         }
         frame.addView(fullscreenPause,FrameLayout.LayoutParams(dp(74),dp(68),Gravity.CENTER))
-        fullscreenPause.setOnHoverListener { _,event ->
-            when(event.actionMasked){
-                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> fullscreenPause.alpha=1f
-                MotionEvent.ACTION_HOVER_EXIT -> fullscreenPause.alpha=0.60f
+        var fullscreenPauseHide:Runnable?=null
+        showFullscreenPause={
+            fullscreenPause.visibility=View.VISIBLE
+            fullscreenPauseHide?.let{uiHandler.removeCallbacks(it)}
+            fullscreenPauseHide=Runnable{
+                if(player?.playWhenReady!=false)fullscreenPause.visibility=View.GONE
             }
+            uiHandler.postDelayed(fullscreenPauseHide!!,2300L)
+        }
+        fullscreenPause.setOnHoverListener { _,event ->
+            if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showFullscreenPause()
+            false
+        }
+        fullscreenTapLayer.setOnHoverListener { _,event ->
+            if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
+                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)showFullscreenPause()
             false
         }
         syncFullscreenPause()
+        showFullscreenPause()
         var reveal:()->Unit={}
         var closeFullscreen:()->Unit={dialog.dismiss()}
         val top=row().apply{
@@ -1559,6 +1595,7 @@ class ProExperience(
         overlay.addView(bottom)
         var hide:Runnable?=null
         fun show(){
+            showFullscreenPause()
             overlay.visibility=View.VISIBLE
             hide?.let{uiHandler.removeCallbacks(it)}
             hide=Runnable{overlay.visibility=View.GONE}
@@ -1615,6 +1652,7 @@ class ProExperience(
         dialog.setContentView(frame)
         dialog.setOnDismissListener{
             hide?.let{uiHandler.removeCallbacks(it)}
+            fullscreenPauseHide?.let{uiHandler.removeCallbacks(it)}
             ticker?.let{uiHandler.removeCallbacks(it)}
             ticker=null
             saveCurrentPosition()
