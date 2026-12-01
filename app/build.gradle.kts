@@ -12,8 +12,8 @@ android {
         applicationId = "com.proiptv.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.1"
+        versionCode = 10
+        versionName = "0.7.0"
     }
 
     buildFeatures { compose = true }
@@ -37,6 +37,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.github.bumptech.glide:glide:4.16.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
