@@ -140,8 +140,8 @@ class ProExperience(
     }
     private fun vectorIcon(kind:String,size:Int=48):View=object:View(activity){
         private val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply{
-            color=0xFFE9D8FF.toInt()
-            strokeWidth=3.8f
+            color=if(kind=="power")0xFFFF9BB2.toInt() else 0xFFE9D8FF.toInt()
+            strokeWidth=5.2f
             style=Paint.Style.STROKE
             strokeCap=Paint.Cap.ROUND
             strokeJoin=Paint.Join.ROUND
@@ -228,13 +228,20 @@ class ProExperience(
             setPadding(dp(10),dp(9),dp(10),dp(9))
         }
         fun paint(active:Boolean){
+            val danger=kind=="power"
             box.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(if(active)0xFF673196.toInt() else 0xFF33204B.toInt(),
-                    0xFF170F2A.toInt())).apply{
-                cornerRadius=dp(12).toFloat()
-                setStroke(dp(if(active)2 else 1),
-                    if(active)0xFFDBAAFF.toInt() else 0xFF8758B2.toInt())
+                if(danger)intArrayOf(if(active)0xFFB72B59.toInt() else 0xFF67213A.toInt(),
+                    0xFF210C22.toInt())
+                else intArrayOf(if(active)0xFF8541D9.toInt() else 0xFF52247A.toInt(),
+                    0xFF170E2C.toInt())).apply{
+                cornerRadius=dp(14).toFloat()
+                setStroke(dp(if(active)3 else 2),
+                    if(danger)(if(active)0xFFFFA3B4.toInt() else 0xFFDB4D76.toInt())
+                    else if(active)0xFFE6B4FF.toInt() else 0xFF9955CC.toInt())
             }
+            box.elevation=dp(if(active)15 else 7).toFloat()
+            box.scaleX=if(active)1.045f else 1f
+            box.scaleY=if(active)1.045f else 1f
         }
         box.addView(vectorIcon(kind),FrameLayout.LayoutParams(-1,-1))
         box.setOnFocusChangeListener{_,active->paint(active)}
