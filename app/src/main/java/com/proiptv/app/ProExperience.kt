@@ -640,34 +640,32 @@ class ProExperience(
             contentDescription=loc("Canlı önizleme, tam ekran için OK","Live preview, press OK for fullscreen")
         }
         miniPlayer.addView(view,FrameLayout.LayoutParams(-1,-1))
-        val fullscreenOverlay=button("⛶") { fullScreen() }.apply{
-            alpha=0.85f
-            visibility=View.GONE
+        // BlueStacks may send hover/touch to the PlayerView child, not its parent.
+        // Keep a faint fullscreen control available even without hover support.
+        val fullscreenOverlay=button("⛶") { if(player!=null)fullScreen() }.apply{
+            alpha=0.40f
+            visibility=View.VISIBLE
             contentDescription=loc("Tam ekran","Fullscreen")
-            setBackgroundColor(0xA825123C.toInt())
+            background=bg(0xB825123C.toInt(),8f)
         }
         miniPlayer.addView(fullscreenOverlay,FrameLayout.LayoutParams(dp(52),dp(44),
             Gravity.TOP or Gravity.RIGHT).apply{setMargins(0,dp(8),dp(8),0)})
-        miniPlayer.setOnHoverListener { _,event->
+        fun highlight(hovered:Boolean){
+            fullscreenOverlay.alpha=if(hovered)1f else 0.40f
+        }
+        val hoverHandler=View.OnHoverListener { _,event->
             when(event.actionMasked){
-                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> {
-                    fullscreenOverlay.visibility=View.VISIBLE
-                }
-                MotionEvent.ACTION_HOVER_EXIT -> {
-                    if(!fullscreenOverlay.isHovered && !fullscreenOverlay.hasFocus())
-                        fullscreenOverlay.visibility=View.GONE
-                }
+                MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE -> highlight(true)
+                MotionEvent.ACTION_HOVER_EXIT -> highlight(false)
             }
             false
         }
-        fullscreenOverlay.setOnHoverListener { _,event->
-            if(event.actionMasked==MotionEvent.ACTION_HOVER_ENTER ||
-                event.actionMasked==MotionEvent.ACTION_HOVER_MOVE)
-                fullscreenOverlay.visibility=View.VISIBLE
-            else if(event.actionMasked==MotionEvent.ACTION_HOVER_EXIT)
-                fullscreenOverlay.visibility=View.GONE
-            false
-        }
+        view.setOnHoverListener(hoverHandler)
+        miniPlayer.setOnHoverListener(hoverHandler)
+        fullscreenOverlay.setOnHoverListener(hoverHandler)
+        // A touch listener on the actual video surface handles double-clicks.
+        view.setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
+        miniPlayer.setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
         miniPlayer.setOnKeyListener { _,key,event->
             if(event.action==KeyEvent.ACTION_DOWN &&
                 (key==KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -677,7 +675,7 @@ class ProExperience(
             }else false
         }
         miniPlayer.setOnFocusChangeListener{_,focused->
-            fullscreenOverlay.visibility=if(focused)View.VISIBLE else View.GONE
+            highlight(focused)
         }
         right.addView(miniPlayer,LinearLayout.LayoutParams(-1,0,1f))
 
@@ -2065,7 +2063,7 @@ class ProExperience(
             else -> {
                 content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
                 space(content,12)
-                content.addView(label("Purple Premium • v1.0.3",17f,true))
+                content.addView(label("Purple Premium • v1.0.4",17f,true))
                 content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
                     "geliştirilmiş IPTV oynatıcı.",
                     "IPTV player for Android TV, Android phones and BlueStacks."),
