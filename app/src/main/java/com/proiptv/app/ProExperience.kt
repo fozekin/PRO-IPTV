@@ -1506,54 +1506,127 @@ class ProExperience(
             setTextColor(WHITE);setHintTextColor(SOFT);setSingleLine(true)
         }
         body.addView(query,LinearLayout.LayoutParams(-1,dp(44)))
-        val list=ListView(activity).apply{dividerHeight=dp(2)}
-        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        val chosen=mutableSetOf<String>()
+        val status=label("",13f,true,0xFFDDB4FF.toInt())
+        fun updateStatus(){
+            status.text=loc("${chosen.size} içerik seçildi","${chosen.size} items selected")
+        }
+        updateStatus()
         val all=(cache[type]?.items ?: emptyList()).filter{it.category==category}
         var display=all
-        val adapter=object:android.widget.BaseAdapter(){
+        val toolbar=row()
+        val allBox=CheckBox(activity).apply{
+            text=loc("Tümünü Seç","Select All")
+            setTextColor(WHITE)
+        }
+        toolbar.addView(allBox,LinearLayout.LayoutParams(0,dp(45),1f))
+        toolbar.addView(status,LinearLayout.LayoutParams(0,dp(45),1f))
+        body.addView(toolbar)
+        val list=ListView(activity).apply{
+            dividerHeight=dp(2)
+            setBackgroundColor(SURFACE)
+            isFastScrollEnabled=true
+        }
+        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        lateinit var adapter:android.widget.BaseAdapter
+        fun refreshList(){
+            val pos=list.firstVisiblePosition
+            val top=list.getChildAt(0)?.top?:0
+            adapter.notifyDataSetChanged()
+            list.setSelectionFromTop(pos,top)
+            updateStatus()
+            allBox.setOnCheckedChangeListener(null)
+            allBox.isChecked=display.isNotEmpty()&&display.all{it.id in chosen}
+            allBox.setOnCheckedChangeListener{_,checked->
+                if(checked)chosen.addAll(display.map{it.id})
+                else chosen.removeAll(display.map{it.id}.toSet())
+                refreshList()
+            }
+        }
+        adapter=object:android.widget.BaseAdapter(){
             override fun getCount()=display.size
             override fun getItem(position:Int):Any=display[position]
             override fun getItemId(position:Int)=position.toLong()
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
                 val item=display[position]
                 val line=row().apply{setPadding(dp(7),dp(3),dp(7),dp(3))}
-                line.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(50),1f))
-                val hidden= this@ProExperience.visibility.visible(type,item,categoryTitle).not()&&
-                    !this@ProExperience.visibility.isLocked(type,category)
-                line.addView(button(loc("Gizle","Hide"),hidden){
-                    this@ProExperience.visibility.toggleItem(type,item.id)
-                    notifyDataSetChanged()
-                },LinearLayout.LayoutParams(dp(90),dp(45)))
-                line.addView(button(loc("PIN","PIN")){
-                    if(!this@ProExperience.visibility.hasPin())
-                        pinPrompt(true){
-                            this@ProExperience.visibility.toggleItem(type,item.id,true)
-                            notifyDataSetChanged()
+                val box=CheckBox(activity).apply{
+                    isChecked=item.id in chosen
+                    setOnCheckedChangeListener{_,yes->
+                        if(yes)chosen.add(item.id) else chosen.remove(item.id)
+                        updateStatus()
+                        allBox.setOnCheckedChangeListener(null)
+                        allBox.isChecked=display.isNotEmpty()&&display.all{it.id in chosen}
+                        allBox.setOnCheckedChangeListener{_,checked->
+                            if(checked)chosen.addAll(display.map{it.id})
+                            else chosen.removeAll(display.map{it.id}.toSet())
+                            refreshList()
                         }
-                    else if(!this@ProExperience.visibility.unlocked())
-                        pinPrompt {
-                            this@ProExperience.visibility.toggleItem(type,item.id,true)
-                            notifyDataSetChanged()
-                        }
-                    else {
-                        this@ProExperience.visibility.toggleItem(type,item.id,true)
-                        notifyDataSetChanged()
                     }
-                },LinearLayout.LayoutParams(dp(80),dp(45)).apply{leftMargin=dp(5)})
+                }
+                line.addView(box,LinearLayout.LayoutParams(dp(52),dp(48)))
+                val hidden=this@ProExperience.visibility.isItemHidden(type,item.id)
+                val locked=this@ProExperience.visibility.isItemLocked(type,item.id)
+                val suffix=when{
+                    hidden->loc("  [Gizli]","  [Hidden]")
+                    locked->loc("  [Kilitli]","  [Locked]")
+                    else->""
+                }
+                line.addView(label(item.name+suffix,14f),LinearLayout.LayoutParams(0,dp(50),1f))
+                line.setOnClickListener{box.isChecked=!box.isChecked}
                 return line
             }
         }
         list.adapter=adapter
+        allBox.setOnCheckedChangeListener{_,yes->
+            if(yes)chosen.addAll(display.map{it.id})
+            else chosen.removeAll(display.map{it.id}.toSet())
+            refreshList()
+        }
+        fun applySelected(locked:Boolean,enabled:Boolean){
+            if(chosen.isEmpty())return
+            val action={
+                this@ProExperience.visibility.setItems(type,chosen.toSet(),locked,enabled)
+                invalidateHomeCounts()
+                chosen.clear()
+                refreshList()
+            }
+            if(locked&&!this@ProExperience.visibility.hasPin())pinPrompt(true){action()}
+            else if(locked&&!this@ProExperience.visibility.unlocked())pinPrompt{action()}
+            else action()
+        }
+        val actions=row()
+        actions.addView(button(loc("Gizle","Hide"),true){applySelected(false,true)},
+            LinearLayout.LayoutParams(0,dp(52),1f))
+        actions.addView(button(loc("Kilitle","Lock"),true){applySelected(true,true)},
+            LinearLayout.LayoutParams(0,dp(52),1f).apply{leftMargin=dp(4)})
+        actions.addView(button(loc("Göster","Show")){applySelected(false,false)},
+            LinearLayout.LayoutParams(0,dp(52),1f).apply{leftMargin=dp(4)})
+        actions.addView(button(loc("Kilidi Aç","Unlock")){applySelected(true,false)},
+            LinearLayout.LayoutParams(0,dp(52),1f).apply{leftMargin=dp(4)})
+        body.addView(actions)
+        body.addView(button(loc("Seçimi Temizle","Clear Selection")){
+            chosen.clear();refreshList()
+        },LinearLayout.LayoutParams(-1,dp(40)))
         query.addTextChangedListener(object:TextWatcher{
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
                 display=all.filter{it.name.contains(s.toString(),true)}
                 adapter.notifyDataSetChanged()
+                list.setSelectionFromTop(0,0)
+                updateStatus()
+                allBox.setOnCheckedChangeListener(null)
+                allBox.isChecked=display.isNotEmpty()&&display.all{it.id in chosen}
+                allBox.setOnCheckedChangeListener{_,checked->
+                    if(checked)chosen.addAll(display.map{it.id})
+                    else chosen.removeAll(display.map{it.id}.toSet())
+                    refreshList()
+                }
             }
             override fun afterTextChanged(s:Editable?){}
         })
-        body.addView(label(loc("Gizleme ve PIN koruması yalnızca bu hesaba uygulanır.",
-            "Hide and PIN settings apply only to this account."),12f,false,SOFT))
+        body.addView(label(loc("Seçilen işlemlerden sonra liste konumu ve arama korunur.",
+            "Selection actions preserve list position and search."),12f,false,SOFT))
         activity.setContentView(root)
     }
 
