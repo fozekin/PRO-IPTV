@@ -109,7 +109,17 @@ class ProExperience(
     private fun space(parent:LinearLayout,n:Int){parent.addView(View(activity),LinearLayout.LayoutParams(1,dp(n)))}
     private fun button(title:String,selected:Boolean=false,action:()->Unit)=Button(activity).apply{
         text=title;isAllCaps=false;textSize=14f;setTextColor(WHITE)
-        background=bg(if(selected)VIOLET else 0xFF30213F.toInt())
+        setPadding(dp(8),0,dp(8),0)
+        fun paint(focused:Boolean) {
+            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(if(selected||focused)0xFF7533AD.toInt() else 0xFF342047.toInt(),
+                    if(selected||focused)0xFF522478.toInt() else 0xFF1F152D.toInt())).apply {
+                cornerRadius=dp(11).toFloat()
+                setStroke(dp(if(focused)2 else 1),if(focused)0xFFE3BBFF.toInt() else 0xFF65427C.toInt())
+            }
+        }
+        paint(false)
+        setOnFocusChangeListener{_,focused->paint(focused)}
         setOnClickListener{action()}
         isFocusable=true
     }
@@ -121,72 +131,115 @@ class ProExperience(
         else setImageResource(android.R.drawable.ic_media_play)
         layoutParams=LinearLayout.LayoutParams(dp(width),dp(height))
     }
-    private fun base(title:String):LinearLayout=col(12).apply{
-        setBackgroundColor(NIGHT)
-        val top=row()
-        top.addView(label("PRO IPTV",22f,true),LinearLayout.LayoutParams(0,dp(50),1f))
-        top.addView(button("⌂"){navigateHome()},LinearLayout.LayoutParams(dp(54),dp(46)))
-        top.addView(button("⟳"){refresh() },LinearLayout.LayoutParams(dp(54),dp(46)))
-        top.addView(button("⚙"){settings()},LinearLayout.LayoutParams(dp(54),dp(46)))
-        top.addView(button("↶"){handleBack()},LinearLayout.LayoutParams(dp(54),dp(46)))
-        addView(top)
-        addView(label(title,18f,true))
-        space(this,7)
+    private fun premiumGradient():GradientDrawable=
+        GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF25103E.toInt(),0xFF120B22.toInt(),NIGHT)).apply{
+            cornerRadius=dp(16).toFloat()
+        }
+
+    private fun premiumTile(actionTitle:String,symbol:String,doClick:()->Unit):View {
+        val tile=col(4).apply {
+            gravity=Gravity.CENTER
+            isFocusable=true
+            isClickable=true
+        }
+        fun paint(focused:Boolean) {
+            tile.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(if(focused)0xFF56227F.toInt() else 0xFF2C1943.toInt(),
+                    if(focused)0xFF26143D.toInt() else 0xFF130E21.toInt())).apply{
+                cornerRadius=dp(17).toFloat()
+                setStroke(dp(if(focused)3 else 1),if(focused)0xFFD5A2FF.toInt() else 0xFF734A99.toInt())
+            }
+            tile.elevation=dp(if(focused)12 else 4).toFloat()
+        }
+        tile.addView(label(symbol,46f,true,0xFFCE9BFF.toInt()).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,0,1f))
+        tile.addView(label(actionTitle,20f,true).apply{gravity=Gravity.CENTER},
+            LinearLayout.LayoutParams(-1,dp(50)))
+        tile.setOnFocusChangeListener{_,focused->paint(focused)}
+        tile.setOnClickListener{doClick()}
+        paint(false)
+        return tile
     }
+
+    private fun brandedTop(home:Boolean=false):LinearLayout {
+        val top=row()
+        val mark=label("▣",31f,true,0xFFC084FC.toInt()).apply{gravity=Gravity.CENTER}
+        top.addView(mark,LinearLayout.LayoutParams(dp(49),dp(58)))
+        val brand=col(0)
+        brand.addView(label("PRO IPTV",25f,true),LinearLayout.LayoutParams(-1,dp(35)))
+        brand.addView(label("PURPLE PREMIUM",10f,true,0xFFC9A7DE.toInt()))
+        top.addView(brand,LinearLayout.LayoutParams(0,dp(58),1f))
+        fun action(icon:String,callback:()->Unit) {
+            val btn=button(icon,false,callback)
+            val p=LinearLayout.LayoutParams(dp(56),dp(50)).apply { leftMargin=dp(9) }
+            top.addView(btn,p)
+        }
+        if(home) {
+            action("⟳"){refresh()}
+            action("⚙"){settings()}
+            action("⏻"){confirmExit()}
+        }else{
+            action("⌂"){navigateHome()}
+            action("↶"){handleBack()}
+        }
+        return top
+    }
+
+    private fun base(title:String):LinearLayout=col(12).apply{
+        background=premiumGradient()
+        addView(brandedTop())
+        if(title.isNotBlank()) {
+            addView(label(title,19f,true),LinearLayout.LayoutParams(-1,dp(37)))
+            space(this,5)
+        }
+    }
+
     fun home() {
         stopPlayback()
         currentSection="home"
-        val root=base("")
-        val container=col(8).apply{
-            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF2B1046.toInt(),NIGHT))
-        }
-        val brand=label("PRO IPTV",28f,true).apply{gravity=Gravity.CENTER}
-        container.addView(brand)
-        space(container,8)
-        val items=listOf(
+        val root=col(13).apply{background=premiumGradient()}
+        root.addView(brandedTop(true))
+        val content=col(7).apply{gravity=Gravity.CENTER}
+        space(content,6)
+        val tiles=row().apply{gravity=Gravity.CENTER}
+        listOf(
             Triple("live",loc("CANLI TV","LIVE TV"),"▣"),
             Triple("vod",loc("FİLMLER","MOVIES"),"▶"),
             Triple("series",loc("DİZİLER","SERIES"),"▤")
-        )
-        val row=row().apply{gravity=Gravity.CENTER}
-        items.forEach{ (type,title,icon)->
-            val tile=col(8).apply{background=bg(SURFACE,15f);gravity=Gravity.CENTER;isFocusable=true}
-            tile.addView(label(icon,34f,true,VIOLET).apply{gravity=Gravity.CENTER})
-            tile.addView(label(title,15f,true).apply{gravity=Gravity.CENTER})
-            tile.setOnClickListener{stopPlayback();selectedCategory="";searchTerm="";displayCount=60;if(type=="live")showCategories(type) else showCatalog(type)}
-            val p=LinearLayout.LayoutParams(0,-1,1f);p.setMargins(dp(5),0,dp(5),0)
-            row.addView(tile,p)
+        ).forEach{(type,title,icon)->
+            val tile=premiumTile(title,icon) {
+                stopPlayback();selectedCategory="";searchTerm="";displayCount=60
+                if(type=="live")showCategories(type) else showCatalog(type)
+            }
+            tiles.addView(tile,LinearLayout.LayoutParams(0,-1,1f).apply{
+                leftMargin=dp(7);rightMargin=dp(7)
+            })
         }
-        container.addView(row,LinearLayout.LayoutParams(-1,0,1f))
-        space(container,8)
-        container.addView(button(loc("LİSTE GÜNCELLE","REFRESH LIST")){refresh()},LinearLayout.LayoutParams(-1,dp(48)))
-        space(container,5)
-        val actions=row()
-        actions.addView(button(loc("AYARLAR","SETTINGS")){settings()},LinearLayout.LayoutParams(0,dp(45),1f))
-        actions.addView(button(loc("ÇIKIŞ","EXIT")){confirmExit()},LinearLayout.LayoutParams(0,dp(45),1f))
-        container.addView(actions)
-        space(container,8)
-        val bottom=row().apply { gravity=Gravity.CENTER_VERTICAL }
+        content.addView(tiles,LinearLayout.LayoutParams(-1,0,1f))
+        space(content,14)
+        val information=row().apply{
+            background=bg(0xC71A112C.toInt(),11f)
+            setPadding(dp(13),dp(4),dp(13),dp(4))
+        }
         val date=label("",13f,true)
         val expiry=label("",13f,true)
-        bottom.addView(date,LinearLayout.LayoutParams(0,dp(48),1f))
-        bottom.addView(expiry,LinearLayout.LayoutParams(0,dp(48),2f))
-        container.addView(bottom)
-        val clock=object:Runnable {
+        information.addView(date,LinearLayout.LayoutParams(0,dp(44),1f))
+        information.addView(expiry,LinearLayout.LayoutParams(0,dp(44),2f))
+        information.addView(label("● "+loc("Aktif","Active"),12f,true,0xFF77E7B4.toInt()))
+        content.addView(information)
+        root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
+        val clock=object:Runnable{
             override fun run(){
                 if(currentSection!="home")return
                 val now=Date()
                 date.text=SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale("tr","TR")).format(now)
                 val exp=IptvData.expiry(activity,server,user)
                 if(exp<=0)expiry.text=loc("Bitiş: Bilinmiyor","Expiry: Unknown")
-                else {
+                else{
                     val endCal=Calendar.getInstance().apply{timeInMillis=exp*1000L}
                     val nowCal=Calendar.getInstance()
                     val formatted=SimpleDateFormat("dd.MM.yyyy",Locale("tr","TR")).format(endCal.time)
-                    val remaining=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
-                        (endCal.timeInMillis-nowCal.timeInMillis).coerceAtLeast(0L)
-                    )
                     var months=0
                     val cursor=Calendar.getInstance().apply{
                         set(nowCal.get(Calendar.YEAR),nowCal.get(Calendar.MONTH),nowCal.get(Calendar.DAY_OF_MONTH),0,0,0)
@@ -198,18 +251,17 @@ class ProExperience(
                     val days=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
                         (endCal.timeInMillis-cursor.timeInMillis).coerceAtLeast(0L)
                     ).toInt()
-                    expiry.text=if(remaining==0L)"Bitiş: $formatted • Süre doldu"
-                        else "Bitiş: $formatted • Kalan: $months ay $days gün"
-                    expiry.setTextColor(if(remaining<=7)0xFFFFA366.toInt() else WHITE)
+                    expiry.text=if(endCal.timeInMillis<=nowCal.timeInMillis)
+                        "Bitiş: $formatted • Süre doldu"
+                    else "Bitiş: $formatted • Kalan: $months ay $days gün"
+                    expiry.setTextColor(if(days<=7&&months==0)0xFFFFA366.toInt() else WHITE)
                 }
                 uiHandler.postDelayed(this,30_000)
             }
         }
         uiHandler.post(clock)
-        container.addView(label("v0.10.0",11f,false,SOFT))
-        root.addView(container,LinearLayout.LayoutParams(-1,0,1f))
         activity.setContentView(root)
-        if(cache.values.all{it.items.isEmpty()}) refresh()
+        if(cache.values.all{it.items.isEmpty()})refresh()
     }
 
     private fun stopPlayback() {
