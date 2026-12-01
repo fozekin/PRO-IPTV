@@ -762,7 +762,18 @@ class ProExperience(
         fun card(item:IptvItem):View {
             val card=col(4).apply{background=bg(SURFACE);isFocusable=true}
             val poster=image(item.image,105,if(type=="live")78 else 140)
-            card.addView(poster,LinearLayout.LayoutParams(-1,dp(if(type=="live")78 else 140)))
+            val posterFrame=FrameLayout(activity)
+            posterFrame.addView(poster,FrameLayout.LayoutParams(-1,-1))
+            if((type=="vod"||type=="series") && watchLibrary.isNew(type,item.id)){
+                val newBadge=label(loc("YENİ","NEW"),11f,true,WHITE).apply{
+                    background=bg(0xFF8637CB.toInt(),7f)
+                    gravity=Gravity.CENTER
+                    setPadding(dp(9),dp(2),dp(9),dp(2))
+                }
+                posterFrame.addView(newBadge,FrameLayout.LayoutParams(-2,dp(26),
+                    Gravity.TOP or Gravity.RIGHT).apply{setMargins(0,dp(7),dp(7),0)})
+            }
+            card.addView(posterFrame,LinearLayout.LayoutParams(-1,dp(if(type=="live")78 else 140)))
             card.addView(label(item.name,12f).apply{maxLines=2;gravity=Gravity.CENTER},
                 LinearLayout.LayoutParams(-1,dp(if(selectedCategory=="__continue__")31 else 43)))
             if(selectedCategory=="__continue__"){
@@ -788,7 +799,7 @@ class ProExperience(
                 else->listing.items.filter{selectedCategory.isBlank()||it.category==selectedCategory}
             }
             val filtered=available.filter{it.name.contains(searchTerm,true)}.let{
-                if(sortAlphabetically && selectedCategory!="__continue__")
+                if(sortAlphabetically && selectedCategory!="__continue__" && selectedCategory!="__new__")
                     it.sortedBy{x->x.name.lowercase()}else it
             }
             val cols=if(activity.resources.configuration.orientation==2)5 else 3
@@ -1996,7 +2007,7 @@ class ProExperience(
             else -> {
                 content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
                 space(content,12)
-                content.addView(label("Purple Premium • v1.0.2",17f,true))
+                content.addView(label("Purple Premium • v1.0.3",17f,true))
                 content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
                     "geliştirilmiş IPTV oynatıcı.",
                     "IPTV player for Android TV, Android phones and BlueStacks."),
