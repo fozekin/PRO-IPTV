@@ -1309,7 +1309,60 @@ class ProExperience(
         metrics.addView(upload,LinearLayout.LayoutParams(0,dp(65),1f).apply{rightMargin=dp(7)})
         metrics.addView(ping,LinearLayout.LayoutParams(0,dp(65),1f).apply{leftMargin=dp(7)})
         panel.addView(metrics)
-        space(panel,12)
+        space(panel,11)
+        panel.addView(label(loc("YAYIN KALİTESİ UYGUNLUĞU","STREAMING QUALITY"),
+            14f,true,0xFFD8B4FE.toInt()))
+        val qualityRow=row()
+        val tierViews=mutableListOf<TextView>()
+        listOf("SD","HD","FHD","4K").forEach { title ->
+            val badge=label(title+"\n—",14f,true,0xFFE5D8EF.toInt()).apply{
+                gravity=Gravity.CENTER
+                background=bg(0xFF291934.toInt(),10f)
+            }
+            tierViews.add(badge)
+            qualityRow.addView(badge,LinearLayout.LayoutParams(0,dp(57),1f).apply{
+                leftMargin=dp(4);rightMargin=dp(4)
+            })
+        }
+        panel.addView(qualityRow)
+        val advice=label(loc("Ölçümden sonra uygun yayın kalitesi gösterilir.",
+            "Supported quality appears after the test."),12f,false,SOFT)
+        panel.addView(advice,LinearLayout.LayoutParams(-1,dp(27)))
+        fun showQuality(down:Double?,pingMs:Long?){
+            val tiers=listOf(3.0,5.0,10.0,25.0)
+            if(down==null){
+                tierViews.forEachIndexed { index,v ->
+                    v.text=listOf("SD","HD","FHD","4K")[index]+"\n?"
+                    v.background=bg(0xFF291934.toInt(),10f)
+                }
+                advice.text=loc("Bağlantı ölçülemedi; kalite tahmini yapılamıyor.",
+                    "Connection unavailable; no quality estimate.")
+                return
+            }
+            tiers.forEachIndexed { index,minSpeed ->
+                val ok=down>=minSpeed
+                val name=listOf("SD","HD","FHD","4K")[index]
+                tierViews[index].text=name+"\n"+if(ok)loc("✓ Uygun","✓ Ready")
+                    else loc("✕ Yetersiz","✕ Low")
+                tierViews[index].background=GradientDrawable().apply {
+                    setColor(if(ok)0xFF174733.toInt() else 0xFF44233D.toInt())
+                    cornerRadius=dp(10).toFloat()
+                    setStroke(dp(1),if(ok)0xFF38D9A2.toInt() else 0xFFB86187.toInt())
+                }
+            }
+            val preferred=when {
+                down>=25.0->"4K"
+                down>=10.0->"FHD"
+                down>=5.0->"HD"
+                down>=3.0->"SD"
+                else->loc("SD altı","Below SD")
+            }
+            advice.text=loc("Tahmini: ${preferred} • Gerçek yayın, sunucu ve bağlantı kararlılığına bağlıdır.",
+                "Estimate: ${preferred} • Actual results depend on stream and network stability.")
+            if(pingMs!=null&&pingMs>120) advice.text=advice.text.toString()+
+                loc(" • Yüksek gecikme"," • High latency")
+        }
+        space(panel,8)
         val serverPanel=col(7).apply{background=bg(0xFF261638.toInt(),12f)}
         serverPanel.addView(label(loc("IPTV SUNUCU BAĞLANTISI","IPTV SERVER CONNECTION"),
             16f,true,0xFFE0BDFF.toInt()))
@@ -1371,7 +1424,7 @@ class ProExperience(
                                 val measured=totalBytes*8.0/duration/1000.0
                                 activity.runOnUiThread{
                                     speed.text=String.format(Locale.US,"%.1f Mbps",measured)
-                                    gauge.fraction=(measured/200.0).toFloat().coerceIn(0f,1f)
+                                    gauge.fraction=(measured/500.0).toFloat().coerceIn(0f,1f)
                                     gauge.invalidate()
                                 }
                             }
@@ -1381,6 +1434,7 @@ class ProExperience(
                     if(totalBytes>0)down=totalBytes*8.0/elapsed/1000.0
                 }catch(_:Exception){}
                 activity.runOnUiThread{result.text=loc("Yükleme hızı ölçülüyor...","Measuring upload...")}
+
                 try {
                     val conn=URL("https://speed.cloudflare.com/__up").openConnection() as HttpURLConnection
                     conn.requestMethod="POST";conn.doOutput=true;conn.connectTimeout=5000;conn.readTimeout=5000
@@ -1401,6 +1455,7 @@ class ProExperience(
                     upload.text=loc("Yükleme: ","Upload: ")+(if(up!=null)String.format(Locale.US,"%.1f Mbps",up) else "—")
                     ping.text="Ping: "+(latency?.toString()?.plus(" ms")?:"—")
                     result.text=loc("Test tamamlandı. Sonuçlar bu bağlantının ölçümüdür.","Test complete. Results reflect this connection.")
+                    showQuality(down,latency)
                 }
             }.start()
         }
