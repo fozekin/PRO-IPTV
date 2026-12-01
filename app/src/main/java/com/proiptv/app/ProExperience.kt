@@ -320,6 +320,11 @@ class ProExperience(
 
     // All non-video screens share the same full-screen Purple Premium artwork.
     private fun premiumGradient():android.graphics.drawable.Drawable=PremiumBackdrop()
+    private fun applySharedBackdrop(root:LinearLayout){
+        // Place the artwork on the Activity window, not over an existing screen.
+        activity.window.decorView.background=PremiumBackdrop()
+        root.setBackgroundColor(Color.TRANSPARENT)
+    }
 
     private fun premiumTile(actionTitle:String,symbol:String,countTitle:String,doClick:()->Unit):View {
         val tile=col(4).apply {
@@ -380,7 +385,7 @@ class ProExperience(
     }
 
     private fun base(title:String):LinearLayout=col(12).apply{
-        background=premiumGradient()
+        applySharedBackdrop(this)
         addView(brandedTop())
         if(title.isNotBlank()) {
             addView(label(title,19f,true),LinearLayout.LayoutParams(-1,dp(37)))
@@ -398,7 +403,7 @@ class ProExperience(
             updateHomeCounts()
             return
         }
-        val root=col(13).apply{background=premiumGradient()}
+        val root=col(13).apply{applySharedBackdrop(this)}
         root.addView(brandedTop(true))
         val content=col(7).apply{gravity=Gravity.CENTER}
         content.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
@@ -761,7 +766,7 @@ class ProExperience(
             if(selectedCategory=="__continue__"){
                 card.addView(button(loc("Listeden Kaldır","Remove")){
                     watchLibrary.remove(type,item.id)
-                    drawGrid()
+                    renderGrid()
                 },LinearLayout.LayoutParams(-1,dp(30)))
             }
             card.setOnClickListener {
@@ -1447,7 +1452,7 @@ class ProExperience(
     }
     private fun settingsShell(section:String):Pair<LinearLayout,LinearLayout>{
         currentSection=if(section=="speed")"speed" else "settings"
-        val root=col(12).apply{background=premiumGradient()}
+        val root=col(12).apply{applySharedBackdrop(this)}
         root.addView(brandedTop())
         val layout=row()
         root.addView(layout,LinearLayout.LayoutParams(-1,0,1f))
