@@ -52,10 +52,7 @@ private val Panel2 = Color(0xFF291B40)
 private val Accent = Color(0xFFB14BFF)
 private val Muted = Color(0xFFADA3BD)
 
-// Set this to the primary provider portal before distributing the branded APK.
-private const val DEFAULT_PROVIDER_URL = ""
-
-data class ProviderProfile(val name: String, val server: String)
+data class ProviderProfile(val username: String, val server: String)
 
 data class LiveCategory(val id: String, val name: String)
 data class LiveChannel(
@@ -78,9 +75,8 @@ fun ProIptvApp() {
     val scope = rememberCoroutineScope()
 
     var server by remember { mutableStateOf("") }
-    var providerName by remember { mutableStateOf("") }
-    var useCustomProvider by remember { mutableStateOf(false) }
     var providers by remember { mutableStateOf(loadProviderProfiles(context)) }
+    var editingAccount by remember { mutableStateOf(providers.isEmpty()) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -92,7 +88,6 @@ fun ProIptvApp() {
     var selectedCategory by remember { mutableStateOf("all") }
     var selectedChannel by remember { mutableStateOf<LiveChannel?>(null) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var showLogin by remember { mutableStateOf(true) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -149,41 +144,44 @@ fun ProIptvApp() {
             if (!connected) {
                 LoginScreen(
                     server = server, onServer = { server = it },
-                    providerName = providerName, onProviderName = { providerName = it },
-                    useCustomProvider = useCustomProvider,
-                    onUseCustomProvider = { useCustomProvider = it },
-                    providers = providers,
-                    onSelectProvider = { profile ->
-                        providerName = profile.name
-                        server = profile.server
-                        useCustomProvider = true
-                    },
-                    onSaveProvider = {
-                        val name = providerName.trim()
-                        val address = server.trim()
-                        if (name.isNotBlank() && address.isNotBlank()) {
-                            val updated = (providers.filterNot { it.name.equals(name, true) } + ProviderProfile(name, address))
-                            providers = updated
-                            saveProviderProfiles(context, updated)
-                            status = "'$name' sağlayıcısı kaydedildi."
-                        }
-                    },
                     username = username, onUsername = { username = it },
                     password = password, onPassword = { password = it },
+                    providers = providers,
+                    editingAccount = editingAccount,
+                    onAddAccount = {
+                        username = ""
+                        password = ""
+                        server = ""
+                        editingAccount = true
+                        status = "Kullanıcı bilgilerinizi girin."
+                    },
+                    onSelectAccount = { profile ->
+                        username = profile.username
+                        server = profile.server
+                        password = ""
+                        editingAccount = true
+                        status = "Devam etmek için parolanızı girin."
+                    },
                     busy = busy, status = status,
                     onConnect = {
-                        val activeServer = if (useCustomProvider) server else DEFAULT_PROVIDER_URL
                         scope.launch {
                             busy = true
-                            status = "Sunucu doğrulanıyor ve canlı TV listesi alınıyor..."
+                            status = "Hesap doğrulanıyor ve canlı TV listesi alınıyor..."
                             try {
+                                val activeServer = normalizeBase(server)
                                 val result = withContext(Dispatchers.IO) {
                                     XtreamRepository.connect(activeServer, username, password)
                                 }
                                 categories = result.first
                                 channels = result.second
+                                server = activeServer
+                                val profile = ProviderProfile(username.trim(), activeServer)
+                                val updated = providers.filterNot {
+                                    it.username == profile.username && it.server == profile.server
+                                } + profile
+                                providers = updated
+                                saveProviderProfiles(context, updated)
                                 connected = true
-                                showLogin = false
                                 selectedCategory = "all"
                                 status = "${channels.size} canlı kanal yüklendi."
                             } catch (e: Exception) {
@@ -221,27 +219,32 @@ fun ProIptvApp() {
 @Composable
 private fun LoginScreen(
     server: String, onServer: (String) -> Unit,
-    providerName: String, onProviderName: (String) -> Unit,
-    useCustomProvider: Boolean, onUseCustomProvider: (Boolean) -> Unit,
-    providers: List<ProviderProfile>, onSelectProvider: (ProviderProfile) -> Unit,
-    onSaveProvider: () -> Unit,
     username: String, onUsername: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
+    providers: List<ProviderProfile>,
+    editingAccount: Boolean,
+    onAddAccount: () -> Unit,
+    onSelectAccount: (ProviderProfile) -> Unit,
     busy: Boolean, status: String, onConnect: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
+        Modifier.fillMaxSize()
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Surface(color = Accent.copy(alpha = 0.15f), shape = RoundedCornerShape(22.dp)) {
-            Image(painter = painterResource(R.drawable.ic_pro_iptv), contentDescription = "PRO IPTV", modifier = Modifier.size(108.dp))
+            Image(
+                painter = painterResource(R.drawable.ic_pro_iptv),
+                contentDescription = "PRO IPTV",
+                modifier = Modifier.size(108.dp)
+            )
         }
         Spacer(Modifier.height(16.dp))
         Text("PRO IPTV", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
             color = Color.White, letterSpacing = 2.sp)
-        Text("Canlı TV", color = Muted, fontSize = 14.sp)
+        Text("PURPLE PREMIUM", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(26.dp))
         Card(
             modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
@@ -249,86 +252,66 @@ private fun LoginScreen(
             shape = RoundedCornerShape(22.dp)
         ) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text("Hesabınızla giriş yapın", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(
-                        selected = !useCustomProvider,
-                        onClick = { onUseCustomProvider(false) },
-                        label = { Text("Varsayılan sağlayıcı") }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(
-                        selected = useCustomProvider,
-                        onClick = { onUseCustomProvider(true) },
-                        label = { Text("Başka sağlayıcı") }
-                    )
-                }
-                if (useCustomProvider) {
-                    if (providers.isNotEmpty()) {
-                        Text("Kayıtlı sağlayıcılar", color = Muted, fontSize = 12.sp)
-                        providers.forEach { profile ->
-                            TextButton(onClick = { onSelectProvider(profile) }) {
-                                Text("${profile.name}  •  ${profile.server}")
-                            }
-                        }
+                if (providers.isNotEmpty() && !editingAccount) {
+                    Text("Kullanıcı seçin", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    providers.forEach { profile ->
+                        OutlinedButton(
+                            onClick = { onSelectAccount(profile) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(profile.username) }
                     }
+                    Button(onClick = onAddAccount, modifier = Modifier.fillMaxWidth()) {
+                        Text("+ Kullanıcı Ekle")
+                    }
+                } else {
+                    Text(
+                        if (providers.isEmpty()) "Kullanıcı Ekle" else "Kullanıcı Girişi",
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold
+                    )
                     OutlinedTextField(
-                        value = providerName, onValueChange = onProviderName,
-                        label = { Text("Sağlayıcı adı") }, singleLine = true,
+                        value = username, onValueChange = onUsername,
+                        label = { Text("1 - Kullanıcı adı") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password, onValueChange = onPassword,
+                        label = { Text("2 - Parola") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = server, onValueChange = onServer,
-                        label = { Text("Sunucu adresi") },
-                        placeholder = { Text("https://sunucu-adresi:port") },
+                        label = { Text("3 - Adres") },
+                        placeholder = { Text("http://xxx.xxx.com:port") },
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(
-                        onClick = onSaveProvider,
-                        enabled = providerName.isNotBlank() && server.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Sağlayıcıyı kaydet") }
-                } else if (DEFAULT_PROVIDER_URL.isBlank()) {
+                    Button(
+                        onClick = onConnect,
+                        enabled = !busy && username.isNotBlank() &&
+                            password.isNotBlank() && server.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        if (busy) CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp), strokeWidth = 2.dp
+                        ) else Text("BAĞLAN", fontWeight = FontWeight.Bold)
+                    }
+                    if (providers.isNotEmpty()) {
+                        OutlinedButton(onClick = onAddAccount, modifier = Modifier.fillMaxWidth()) {
+                            Text("+ Yeni kullanıcı ekle")
+                        }
+                    }
+                    Text(status, color = Muted, fontSize = 12.sp)
                     Text(
-                        "Varsayılan sağlayıcı adresi uygulama dağıtılmadan önce yapılandırılmalı.",
-                        color = Muted, fontSize = 12.sp
+                        "Kullanıcı adı ve adres başarılı bağlantıdan sonra kaydedilir. " +
+                            "Güvenlik için parola saklanmaz.",
+                        color = Muted, fontSize = 11.sp
                     )
                 }
-                OutlinedTextField(
-                    value = username, onValueChange = onUsername,
-                    label = { Text("Kullanıcı adı") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password, onValueChange = onPassword,
-                    label = { Text("Şifre") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = onConnect, enabled = !busy &&
-                        (if (useCustomProvider) server.isNotBlank() else DEFAULT_PROVIDER_URL.isNotBlank()) &&
-                        username.isNotBlank() && password.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    if (busy) CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp), strokeWidth = 2.dp
-                    ) else Text("BAĞLAN", fontWeight = FontWeight.Bold)
-                }
-                Text(status, color = Muted, fontSize = 12.sp)
-                Text(
-                    "Varsayılan sağlayıcıda yalnızca kullanıcı adı ve şifre gerekir. Başka sağlayıcı için adresi bir kez kaydedin.",
-                    color = Muted, fontSize = 11.sp
-                )
-                Text(
-                    "Yalnızca kullanma yetkiniz olan yayın hesaplarını bağlayın.",
-                    color = Muted, fontSize = 11.sp
-                )
             }
         }
         Spacer(Modifier.height(16.dp))
-        Text("PRO IPTV  •  v0.4.0", color = Muted, fontSize = 12.sp)
+        Text("PRO IPTV  •  v0.5.0", color = Muted, fontSize = 12.sp)
     }
 }
 
@@ -470,15 +453,15 @@ private fun PlayerSurface(player: ExoPlayer?, modifier: Modifier = Modifier) {
 
 private fun loadProviderProfiles(context: android.content.Context): List<ProviderProfile> {
     val raw = context.getSharedPreferences("pro_iptv", android.content.Context.MODE_PRIVATE)
-        .getString("provider_profiles", "[]") ?: "[]"
+        .getString("accounts_v1", "[]") ?: "[]"
     return try {
         val array = JSONArray(raw)
         buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                val name = item.optString("name")
+                val user = item.optString("username")
                 val server = item.optString("server")
-                if (name.isNotBlank() && server.isNotBlank()) add(ProviderProfile(name, server))
+                if (user.isNotBlank() && server.isNotBlank()) add(ProviderProfile(user, server))
             }
         }
     } catch (_: Exception) { emptyList() }
@@ -487,10 +470,10 @@ private fun loadProviderProfiles(context: android.content.Context): List<Provide
 private fun saveProviderProfiles(context: android.content.Context, profiles: List<ProviderProfile>) {
     val array = JSONArray()
     profiles.forEach { profile ->
-        array.put(JSONObject().put("name", profile.name).put("server", profile.server))
+        array.put(JSONObject().put("username", profile.username).put("server", profile.server))
     }
     context.getSharedPreferences("pro_iptv", android.content.Context.MODE_PRIVATE)
-        .edit().putString("provider_profiles", array.toString()).apply()
+        .edit().putString("accounts_v1", array.toString()).apply()
 }
 
 private object XtreamRepository {
@@ -553,7 +536,7 @@ private object XtreamRepository {
             connectTimeout = 15000
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "PRO-IPTV/0.3 Android")
+            setRequestProperty("User-Agent", "PRO-IPTV/0.5 Android")
         }
         try {
             val code = connection.responseCode
