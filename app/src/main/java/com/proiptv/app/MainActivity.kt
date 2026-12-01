@@ -35,6 +35,8 @@ private const val PANEL = 0xFF191329.toInt()
 private const val PURPLE = 0xFF9333EA.toInt()
 private const val TEXT = 0xFFF5F3FF.toInt()
 private const val MUTED = 0xFFB1A3BF.toInt()
+// Default XtreamTV+ provider URL. The address is not displayed in the app UI.
+private const val XTREAMTV_SERVER = "http://150431.rav6.com:80"
 
 private data class Account(val username: String, val server: String)
 private data class Channel(val id: String, val name: String, val category: String)
@@ -135,13 +137,13 @@ class MainActivity : Activity() {
             panel.addView(text("Kayıtlı kullanıcılar", 17f, TEXT, true))
             spacer(panel, 8)
             accounts.forEach { account ->
-                panel.addView(button(account.username + "  •  " + account.server) {
+                panel.addView(button(account.username + if (account.server == XTREAMTV_SERVER) "  •  XtreamTV+" else "  •  Diğer Sağlayıcı") {
                     accountUser = account.username
                     accountServer = account.server
                     val savedPassword = readEncryptedPassword(account)
                     if (savedPassword.isNullOrBlank()) {
                         accountPassword = ""
-                        showForm()
+                        showForm(defaultProvider = accountServer == XTREAMTV_SERVER)
                     } else {
                         accountPassword = savedPassword
                         statusView = null
@@ -155,16 +157,60 @@ class MainActivity : Activity() {
                 accountUser = ""
                 accountServer = ""
                 accountPassword = ""
-                showForm()
+                showProviderChoice()
             }, LinearLayout.LayoutParams(-1, dp(48)))
             setContentView(scroll)
         } else {
             setContentView(scroll)
-            showForm()
+            showProviderChoice()
         }
     }
 
-    private fun showForm() {
+    private fun showProviderChoice() {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(BG)
+            fillViewport = true
+        }
+        val outer = column()
+        scroll.addView(outer)
+        spacer(outer, 20)
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_pro_iptv)
+            layoutParams = LinearLayout.LayoutParams(dp(92), dp(92)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        outer.addView(logo)
+        spacer(outer, 10)
+        outer.addView(text("PRO IPTV", 30f, TEXT, true).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PURPLE PREMIUM", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        spacer(outer, 22)
+        val panel = column().apply { background = background(PANEL, 18f) }
+        outer.addView(panel, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(text("Kullanıcı Ekle", 21f, TEXT, true))
+        spacer(panel, 10)
+        panel.addView(text("Sağlayıcınızı seçin", 14f, MUTED))
+        spacer(panel, 14)
+        panel.addView(button("XtreamTV+  •  Kullanıcı adı ve parola", true) {
+            accountServer = XTREAMTV_SERVER
+            showForm(defaultProvider = true)
+        }, LinearLayout.LayoutParams(-1, dp(58)))
+        spacer(panel, 12)
+        panel.addView(button("Diğer Sağlayıcı  •  Kullanıcı adı, parola ve adres") {
+            accountServer = ""
+            showForm(defaultProvider = false)
+        }, LinearLayout.LayoutParams(-1, dp(58)))
+        if (accounts.isNotEmpty()) {
+            spacer(panel, 16)
+            panel.addView(button("Kullanıcı listesine dön") { showEntry() },
+                LinearLayout.LayoutParams(-1, dp(46)))
+        }
+        spacer(outer, 15)
+        outer.addView(text("PRO IPTV  •  v0.6.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        setContentView(scroll)
+    }
+
+    private fun showForm(defaultProvider: Boolean = accountServer == XTREAMTV_SERVER) {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
             fillViewport = true
@@ -185,7 +231,7 @@ class MainActivity : Activity() {
         spacer(outer, 22)
         val panel = column().apply { background = background(PANEL, 18f) }
         outer.addView(panel, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(text("Kullanıcı Ekle", 21f, TEXT, true))
+        panel.addView(text(if (defaultProvider) "XtreamTV+ • Kullanıcı Ekle" else "Diğer Sağlayıcı • Kullanıcı Ekle", 21f, TEXT, true))
         spacer(panel, 16)
         panel.addView(text("1 - Kullanıcı adı", 14f, MUTED))
         spacer(panel, 5)
@@ -197,12 +243,18 @@ class MainActivity : Activity() {
         val pass = field("Parola", true)
         panel.addView(pass, LinearLayout.LayoutParams(-1, dp(52)))
         spacer(panel, 13)
-        panel.addView(text("3 - Adres", 14f, MUTED))
-        spacer(panel, 5)
-        val server = field("http://xxx.xxx.com:port").apply { setText(accountServer) }
-        panel.addView(server, LinearLayout.LayoutParams(-1, dp(52)))
+        var server: EditText? = null
+        if (!defaultProvider) {
+            panel.addView(text("3 - Adres", 14f, MUTED))
+            spacer(panel, 5)
+            server = field("http://xxx.xxx.com:port").apply { setText(accountServer) }
+            panel.addView(server, LinearLayout.LayoutParams(-1, dp(52)))
+        }
         spacer(panel, 17)
-        statusView = text("Bağlanmak için üç alanı doldurun.", 13f, MUTED)
+        statusView = text(
+            if (defaultProvider) "Bağlanmak için kullanıcı adı ve parolanızı girin."
+            else "Bağlanmak için üç alanı doldurun.", 13f, MUTED
+        )
         val rememberPassword = CheckBox(this).apply {
             text = "Parolayı bu cihazda güvenli kaydet (tek dokunuşla giriş)"
             setTextColor(MUTED)
@@ -214,9 +266,10 @@ class MainActivity : Activity() {
             if (busy) return@button
             accountUser = user.text.toString().trim()
             accountPassword = pass.text.toString()
-            accountServer = server.text.toString().trim()
+            accountServer = if (defaultProvider) XTREAMTV_SERVER else server?.text?.toString()?.trim().orEmpty()
             if (accountUser.isBlank() || accountPassword.isBlank() || accountServer.isBlank()) {
-                statusView?.text = "Lütfen kullanıcı adı, parola ve adresi doldurun."
+                statusView?.text = if (defaultProvider) "Lütfen kullanıcı adı ve parolayı doldurun."
+                    else "Lütfen kullanıcı adı, parola ve adresi doldurun."
                 return@button
             }
             connectAccount(accountServer, accountUser, accountPassword, rememberPassword.isChecked)
@@ -232,7 +285,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.5.2", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.6.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -292,6 +345,9 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun normalizedDefaultProvider(server: String): Boolean =
+        server.trim().trimEnd('/') == XTREAMTV_SERVER.trimEnd('/')
+
     private fun connectAccount(server: String, username: String, password: String, savePassword: Boolean = false) {
         if (busy) return
         busy = true
@@ -322,7 +378,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     busy = false
                     statusView?.text = e.message ?: "Bağlantı kurulamadı."
-                    if (statusView == null) showForm()
+                    if (statusView == null) showForm(defaultProvider = normalizedDefaultProvider(server))
                 }
             }
         }.start()
