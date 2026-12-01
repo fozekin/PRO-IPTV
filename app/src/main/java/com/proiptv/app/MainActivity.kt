@@ -67,12 +67,51 @@ class MainActivity : Activity() {
         if (accounts.size == 1) openAccount(accounts.first()) else showEntry()
     }
 
+    private fun localized(value:String):String{
+        if(getSharedPreferences("pro_iptv",MODE_PRIVATE)
+            .getString("language","tr")!="en")return value
+        val map=mapOf(
+            "KULLANICI SEÇİMİ" to "SELECT PROFILE",
+            "Varsayılan" to "Default",
+            "Hesapları Yönet / Sil" to "Manage / Delete Accounts",
+            "Kullanıcı Ekle" to "Add User",
+            "Sağlayıcınızı seçin" to "Choose your provider",
+            "Varsayılan\nKullanıcı adı + Parola" to "Default\nUsername + Password",
+            "XtreamTV+\nKullanıcı adı + Parola + URL" to "XtreamTV+\nUsername + Password + URL",
+            "Kullanıcı listesine dön" to "Back to profiles",
+            "Varsayılan • Kullanıcı Ekle" to "Default • Add User",
+            "XtreamTV+ • Kullanıcı Ekle" to "XtreamTV+ • Add User",
+            "1 - Kullanıcı adı" to "1 - Username",
+            "Kullanıcı adı" to "Username",
+            "2 - Parola" to "2 - Password",
+            "Parola" to "Password",
+            "3 - Adres" to "3 - URL",
+            "BAĞLAN" to "CONNECT",
+            "Bağlanmak için kullanıcı adı ve parolanızı girin." to
+                "Enter your username and password to connect.",
+            "Bağlanmak için üç alanı doldurun." to
+                "Enter all three fields to connect.",
+            "Parolayı bu cihazda güvenli kaydet (tek dokunuşla giriş)" to
+                "Save password securely on this device (one-tap sign-in)",
+            "Kullanıcı listesine dön" to "Back to profiles",
+            "Parola kaydetme seçiliyse parola Android Keystore ile şifrelenir; seçili değilse saklanmaz." to
+                "Saved passwords are encrypted with Android Keystore.",
+            "Hesaplara dön" to "Back to accounts",
+            "Tüm kanallar" to "All channels",
+            "Diğer" to "Other",
+            "Hesap kontrol ediliyor..." to "Checking account...",
+            "En fazla 2 kullanıcı eklenebilir." to "Up to 2 accounts supported.",
+            "Bağlantı kurulamadı." to "Connection failed."
+        )
+        return map[value]?:value
+    }
+
     private fun background(color: Int, radius: Float = 16f): GradientDrawable =
         GradientDrawable().apply { setColor(color); cornerRadius = radius * resources.displayMetrics.density }
 
     private fun text(content: String, size: Float, color: Int = TEXT, bold: Boolean = false) =
         TextView(this).apply {
-            text = content
+            text = localized(content)
             setTextColor(color)
             textSize = size
             if (bold) setTypeface(null, Typeface.BOLD)
@@ -93,7 +132,7 @@ class MainActivity : Activity() {
 
     private fun button(label: String, primary: Boolean = false, click: () -> Unit) =
         Button(this).apply {
-            text = label
+            text = localized(label)
             setTextColor(Color.WHITE)
             textSize = 15f
             isAllCaps = false
@@ -103,7 +142,7 @@ class MainActivity : Activity() {
 
     private fun field(hintText: String, password: Boolean = false): EditText =
         EditText(this).apply {
-            hint = hintText
+            hint = localized(hintText)
             setHintTextColor(0xFF86768F.toInt())
             setTextColor(TEXT)
             textSize = 16f
@@ -503,7 +542,7 @@ class MainActivity : Activity() {
             else "Bağlanmak için üç alanı doldurun.", 13f, MUTED
         )
         val rememberPassword = CheckBox(this).apply {
-            text = "Parolayı bu cihazda güvenli kaydet (tek dokunuşla giriş)"
+            text = localized("Parolayı bu cihazda güvenli kaydet (tek dokunuşla giriş)")
             setTextColor(MUTED)
             isChecked = true
         }
@@ -598,7 +637,7 @@ class MainActivity : Activity() {
     private fun connectAccount(server: String, username: String, password: String, savePassword: Boolean = false) {
         if (busy) return
         busy = true
-        statusView?.text = "Hesap kontrol ediliyor..."
+        statusView?.text = localized("Hesap kontrol ediliyor...")
         Thread {
             try {
                 val normalized = normalizeServer(server)
