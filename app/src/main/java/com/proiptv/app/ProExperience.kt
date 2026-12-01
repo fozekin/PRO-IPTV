@@ -41,6 +41,7 @@ class ProExperience(
     private var playing:IptvItem?=null
     private var fullscreen:Dialog?=null
     private var currentSection="home"
+    private var returnType="live"
     private var selectedCategory=""
     private var searchTerm=""
     private var displayCount=60
@@ -114,7 +115,7 @@ class ProExperience(
             val tile=col(8).apply{background=bg(SURFACE,15f);gravity=Gravity.CENTER;isFocusable=true}
             tile.addView(label(icon,34f,true,VIOLET).apply{gravity=Gravity.CENTER})
             tile.addView(label(title,15f,true).apply{gravity=Gravity.CENTER})
-            tile.setOnClickListener{showCatalog(type)}
+            tile.setOnClickListener{selectedCategory="";searchTerm="";displayCount=60;showCatalog(type)}
             val p=LinearLayout.LayoutParams(0,dp(150),1f);p.setMargins(dp(5),0,dp(5),0)
             row.addView(tile,p)
         }
@@ -136,6 +137,7 @@ class ProExperience(
         val title=when(type){"live"->loc("Canlı TV","Live TV");"vod"->loc("Filmler","Movies");else->loc("Diziler","Series")}
         val root=base(title)
         val listing=cache[type] ?: IptvListing(emptyList(),emptyList())
+        val categoryCounts=listing.items.groupingBy{it.category}.eachCount()
         val content=row()
         root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
 
@@ -222,7 +224,7 @@ class ProExperience(
             selectedCategory="";displayCount=60;showCatalog(type)
         },LinearLayout.LayoutParams(-1,dp(49)))
         listing.categories.forEach{cat->
-            val count=listing.items.count{it.category==cat.id}
+            val count=categoryCounts[cat.id] ?: 0
             categories.addView(button("${cat.name} ($count)",selectedCategory==cat.id){
                 selectedCategory=cat.id;displayCount=60;showCatalog(type)
             },LinearLayout.LayoutParams(-1,dp(52)))
@@ -246,7 +248,8 @@ class ProExperience(
     private var renderGrid:()->Unit={}
 
     private fun detail(item:IptvItem) {
-        currentSection=item.type
+        returnType=item.type
+        currentSection="detail"
         val root=base(item.name)
         val scroll=ScrollView(activity)
         val body=col(12)
@@ -375,7 +378,11 @@ class ProExperience(
                 activity.runOnUiThread{
                     refreshing=false;cache.putAll(result)
                     Toast.makeText(activity,loc("Listeler güncellendi.","Lists updated."),Toast.LENGTH_SHORT).show()
-                    // Do not recreate the UI while playing; preserve current stream and list position.
+                    // Keep a playing stream uninterrupted; refresh current catalog only when idle.
+                    if(playing==null) {
+                        if(currentSection=="home") home()
+                        else if(currentSection in listOf("live","vod","series")) showCatalog(currentSection)
+                    }
                 }
             }catch(e:Exception){
                 activity.runOnUiThread{
@@ -384,6 +391,13 @@ class ProExperience(
                 }
             }
         }.start()
+    }
+    fun handleBack() {
+        when(currentSection) {
+            "detail" -> showCatalog(returnType)
+            "home" -> onAccounts()
+            else -> home()
+        }
     }
     fun pause(){player?.pause()}
     fun release(){fullscreen?.dismiss();player?.release();player=null}
