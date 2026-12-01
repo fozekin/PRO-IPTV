@@ -56,8 +56,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = BG
         window.navigationBarColor = BG
-        accounts = loadAccounts().toMutableList()
-        showEntry()
+        accounts = loadAccounts().take(2).toMutableList()
+        if (accounts.size == 1) openAccount(accounts.first()) else showEntry()
     }
 
     private fun background(color: Int, radius: Float = 16f): GradientDrawable =
@@ -108,68 +108,92 @@ class MainActivity : Activity() {
             background = background(0xFF271A38.toInt(), 10f)
         }
 
-    private fun showEntry() {
-        experience?.release()
-        experience = null
-        player?.release()
-        player = null
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(BG)
-            isFillViewport = true
-        }
-        val outer = column()
-        scroll.addView(outer)
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_pro_iptv)
-            layoutParams = LinearLayout.LayoutParams(dp(82), dp(82)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        }
-        outer.addView(logo)
-        spacer(outer, 10)
-        outer.addView(text("PRO IPTV", 30f, TEXT, true).apply { gravity = Gravity.CENTER })
-        outer.addView(text("PURPLE PREMIUM", 12f, MUTED).apply { gravity = Gravity.CENTER })
-        spacer(outer, 22)
-
-        val panel = column().apply { background = background(PANEL, 18f) }
-        outer.addView(panel, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        if (accounts.isNotEmpty()) {
-            panel.addView(text("Kayıtlı kullanıcılar", 17f, TEXT, true))
-            spacer(panel, 8)
-            accounts.forEach { account ->
-                panel.addView(button(account.username + if (account.server == XTREAMTV_SERVER) "  •  Varsayılan" else "  •  XtreamTV+") {
-                    accountUser = account.username
-                    accountServer = account.server
-                    val savedPassword = readEncryptedPassword(account)
-                    if (savedPassword.isNullOrBlank()) {
-                        accountPassword = ""
-                        showForm(defaultProvider = accountServer == XTREAMTV_SERVER)
-                    } else {
-                        accountPassword = savedPassword
-                        statusView = null
-                        connectAccount(accountServer, accountUser, accountPassword)
-                    }
-                }, LinearLayout.LayoutParams(-1, dp(48)))
-                spacer(panel, 7)
-            }
-            spacer(panel, 8)
-            panel.addView(button("+ Yeni kullanıcı ekle", true) {
-                accountUser = ""
-                accountServer = ""
-                accountPassword = ""
-                showProviderChoice()
-            }, LinearLayout.LayoutParams(-1, dp(48)))
-            setContentView(scroll)
+    private fun openAccount(account: Account) {
+        accountUser=account.username
+        accountServer=account.server
+        val password=readEncryptedPassword(account)
+        if(password.isNullOrBlank()) {
+            accountPassword=""
+            showForm(defaultProvider=accountServer==XTREAMTV_SERVER)
         } else {
-            setContentView(scroll)
-            showProviderChoice()
+            accountPassword=password
+            statusView=null
+            connectAccount(accountServer,accountUser,accountPassword)
         }
     }
 
+    private fun showEntry() {
+        experience?.release()
+        experience=null
+        player?.release()
+        player=null
+        if(accounts.isEmpty()){showProviderChoice();return}
+        if(accounts.size==1){openAccount(accounts.first());return}
+        val root=column().apply {
+            setBackgroundColor(BG)
+            gravity=Gravity.CENTER
+        }
+        root.addView(text("PRO IPTV",32f,TEXT,true).apply { gravity=Gravity.CENTER },
+            LinearLayout.LayoutParams(-1,dp(48)))
+        root.addView(text("KULLANICI SEÇİMİ",14f,MUTED).apply { gravity=Gravity.CENTER },
+            LinearLayout.LayoutParams(-1,dp(34)))
+        spacer(root,22)
+        val cards=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        accounts.take(2).forEachIndexed { i, account ->
+            val card=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                gravity=Gravity.CENTER
+                setPadding(dp(15),dp(12),dp(15),dp(12))
+                isFocusable=true
+                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF472367.toInt(),0xFF191329.toInt())).apply {
+                    cornerRadius=dp(18).toFloat()
+                    setStroke(dp(2),PURPLE)
+                }
+                setOnClickListener { openAccount(account) }
+            }
+            card.addView(text("◉",35f,0xFFD8B4FE.toInt(),true).apply{gravity=Gravity.CENTER})
+            card.addView(text(account.username,20f,TEXT,true).apply{gravity=Gravity.CENTER})
+            card.addView(text(if(account.server==XTREAMTV_SERVER) "Varsayılan" else "XtreamTV+",13f,MUTED)
+                .apply{gravity=Gravity.CENTER})
+            card.setOnFocusChangeListener { _,hasFocus->
+                card.alpha=if(hasFocus)1f else .84f
+                card.scaleX=if(hasFocus)1.035f else 1f
+                card.scaleY=if(hasFocus)1.035f else 1f
+            }
+            cards.addView(card,LinearLayout.LayoutParams(0,dp(175),1f).apply{
+                leftMargin=dp(9);rightMargin=dp(9)
+            })
+        }
+        root.addView(cards,LinearLayout.LayoutParams(-1,dp(175)))
+        spacer(root,22)
+        root.addView(button("Hesapları Yönet / Sil") { showAccountManager() },
+            LinearLayout.LayoutParams(-1,dp(46)))
+        setContentView(root)
+    }
+
+    private fun showAccountManager() {
+        val labels=accounts.map { it.username+"  •  "+(if(it.server==XTREAMTV_SERVER)"Varsayılan" else "XtreamTV+") }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Silinecek hesabı seçin")
+            .setItems(labels) { _, index ->
+                val account=accounts.getOrNull(index)?:return@setItems
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Hesabı sil?")
+                    .setMessage(account.username+" adlı hesabın cihazdaki kaydı silinecek.")
+                    .setNegativeButton("Vazgeç",null)
+                    .setPositiveButton("Sil"){_,_->
+                        credentialStore.edit().remove(passwordKey(account)).apply()
+                        accounts.remove(account)
+                        saveAccounts()
+                        if(accounts.isEmpty())showProviderChoice()
+                        else showEntry()
+                    }.show()
+            }
+            .setNegativeButton("Geri",null).show()
+    }
+
     private fun showProviderChoice() {
+        if(accounts.size>=2){showEntry();return}
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
             isFillViewport = true
@@ -221,11 +245,12 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.10.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v1.0.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
     private fun showForm(defaultProvider: Boolean = accountServer == XTREAMTV_SERVER) {
+        if(accounts.size>=2 && accounts.none{it.username==accountUser && it.server==accountServer}){showEntry();return}
         val scroll = ScrollView(this).apply {
             setBackgroundColor(BG)
             isFillViewport = true
@@ -300,7 +325,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.10.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v1.0.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -378,6 +403,11 @@ class MainActivity : Activity() {
                     accountPassword = password
                     val profile = Account(username, normalized)
                     if (accounts.none { it == profile }) {
+                        if(accounts.size>=2) {
+                            Toast.makeText(this,"En fazla 2 kullanıcı eklenebilir.",Toast.LENGTH_LONG).show()
+                            showEntry()
+                            return@runOnUiThread
+                        }
                         accounts.add(profile)
                         saveAccounts()
                     }
