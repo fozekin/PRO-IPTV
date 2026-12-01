@@ -48,7 +48,7 @@ class WatchLibrary(context:Context,server:String,user:String) {
             .putStringSet("new_$type",new).apply()
     }
     fun ensureBaseline(type:String,items:List<IptvItem>){
-        if(type !in listOf("vod","series") || prefs.contains("seen_$type"))return
+        if(type !in listOf("vod","series") || items.isEmpty() || prefs.contains("seen_$type"))return
         prefs.edit().putStringSet("seen_$type",items.mapTo(HashSet()){it.id})
             .putStringSet("new_$type",emptySet()).apply()
     }
