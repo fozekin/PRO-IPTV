@@ -181,13 +181,23 @@ class ProExperience(
                 val exp=IptvData.expiry(activity,server,user)
                 if(exp<=0)expiry.text=loc("Bitiş: Bilinmiyor","Expiry: Unknown")
                 else {
-                    val end=java.time.Instant.ofEpochSecond(exp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                    val today=java.time.LocalDate.now()
-                    val remaining=java.time.temporal.ChronoUnit.DAYS.between(today,end).coerceAtLeast(0)
-                    val period=java.time.Period.between(today,end)
-                    val months=if(end.isBefore(today))0 else period.years*12+period.months
-                    val days=if(end.isBefore(today))0 else period.days
-                    val formatted=end.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    val endCal=Calendar.getInstance().apply{timeInMillis=exp*1000L}
+                    val nowCal=Calendar.getInstance()
+                    val formatted=SimpleDateFormat("dd.MM.yyyy",Locale("tr","TR")).format(endCal.time)
+                    val remaining=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
+                        (endCal.timeInMillis-nowCal.timeInMillis).coerceAtLeast(0L)
+                    )
+                    var months=0
+                    val cursor=Calendar.getInstance().apply{
+                        set(nowCal.get(Calendar.YEAR),nowCal.get(Calendar.MONTH),nowCal.get(Calendar.DAY_OF_MONTH),0,0,0)
+                        set(Calendar.MILLISECOND,0)
+                    }
+                    while(months<240 && cursor.clone().let{
+                        (it as Calendar).apply{add(Calendar.MONTH,1)}.timeInMillis<=endCal.timeInMillis
+                    }){cursor.add(Calendar.MONTH,1);months++}
+                    val days=java.util.concurrent.TimeUnit.MILLISECONDS.toDays(
+                        (endCal.timeInMillis-cursor.timeInMillis).coerceAtLeast(0L)
+                    ).toInt()
                     expiry.text=if(remaining==0L)"Bitiş: $formatted • Süre doldu"
                         else "Bitiş: $formatted • Kalan: $months ay $days gün"
                     expiry.setTextColor(if(remaining<=7)0xFFFFA366.toInt() else WHITE)
@@ -1061,6 +1071,7 @@ class ProExperience(
             "home" -> confirmExit()
             "live" -> showCategories("live")
             "vod", "series" -> navigateHome()
+            "speed" -> settings()
             else -> navigateHome()
         }
     }
