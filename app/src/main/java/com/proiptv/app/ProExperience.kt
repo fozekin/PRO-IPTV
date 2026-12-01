@@ -38,6 +38,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import java.text.DateFormat
 import java.util.Date
 
@@ -86,6 +87,8 @@ class ProExperience(
     private var preferences=activity.getSharedPreferences("pro_iptv_playback",Context.MODE_PRIVATE)
     private var audioPreference=preferences.getString("audio","tr") ?: "tr"
     private var subtitlePreference=preferences.getString("subtitle","auto") ?: "auto"
+    private var manualTrackChoice=false
+    private var currentVideoFormat="fit"
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
@@ -673,6 +676,8 @@ class ProExperience(
     }
     private fun play(item:IptvItem) {
         playing=item
+        currentVideoFormat="fit"
+        manualTrackChoice=false
         try{
             player?.release()
             player=ExoPlayer.Builder(activity).build().also{ exo->
@@ -682,7 +687,7 @@ class ProExperience(
                     }
                 })
                 exo.addListener(object:Player.Listener {
-                    override fun onTracksChanged(tracks:Tracks) { applyLanguagePreferences(exo,tracks) }
+                    override fun onTracksChanged(tracks:Tracks) { if(!manualTrackChoice)applyLanguagePreferences(exo,tracks) }
                     override fun onPlaybackStateChanged(state:Int) {
                         if(state==Player.STATE_ENDED && playing?.id==item.id) {
                             if(item.type=="episode" && episodeIndex+1<episodeQueue.size)playAdjacentEpisode(1)
@@ -723,36 +728,143 @@ class ProExperience(
         else builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).setPreferredTextLanguage(subtitle)
         exo.trackSelectionParameters=builder.build()
     }
+    private fun overlayMenu(title:String,options:List<Pair<String,Boolean>>,
+                            selected:(Int)->Unit,onClose:()->Unit={}) {
+        val dlg=Dialog(activity)
+        val panel=col(12).apply{
+            background=bg(0xEC170F28.toInt(),18f)
+        }
+        panel.addView(label(title,21f,true,0xFFD8B4FE.toInt()))
+        space(panel,9)
+        options.forEachIndexed{index,choice->
+            val line=row().apply{
+                background=GradientDrawable().apply{
+                    setColor(if(choice.second)0xFF542579.toInt() else 0xDD291B39.toInt())
+                    cornerRadius=dp(10).toFloat()
+                    setStroke(dp(if(choice.second)2 else 1),
+                        if(choice.second)0xFFE6BFFF.toInt() else 0xFF59406E.toInt())
+                }
+                setPadding(dp(13),dp(5),dp(13),dp(5))
+                isFocusable=true
+                isClickable=true
+            }
+            line.addView(label(choice.first,15f,choice.second),
+                LinearLayout.LayoutParams(0,dp(45),1f))
+            if(choice.second)line.addView(label("✓",21f,true,0xFFE6BFFF.toInt()))
+            line.setOnClickListener{selected(index);dlg.dismiss()}
+            panel.addView(line)
+            space(panel,6)
+        }
+        panel.addView(button(loc("Kapat","Close")){dlg.dismiss()},
+            LinearLayout.LayoutParams(-1,dp(43)))
+        dlg.setContentView(panel)
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.setOnDismissListener{onClose()}
+        dlg.show()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.window?.setLayout(dp(520).coerceAtMost(activity.resources.displayMetrics.widthPixels-dp(32)),-2)
+    }
+
     private fun soundSubtitleMenu(after:()->Unit) {
         val exo=player?:return
-        val options=ArrayList<Pair<String,Pair<Int,TrackSelectionOverride?>>>()
-        options.add(loc("Ses: Türkçe öncelikli","Audio: Turkish preferred") to (C.TRACK_TYPE_AUDIO to null))
-        options.add(loc("Altyazı: Kapalı","Subtitle: Off") to (C.TRACK_TYPE_TEXT to null))
-        for(group in exo.currentTracks.groups) {
-            if(group.type!=C.TRACK_TYPE_AUDIO && group.type!=C.TRACK_TYPE_TEXT)continue
-            for(i in 0 until group.length) {
-                if(!group.isTrackSupported(i))continue
-                val fmt=group.getTrackFormat(i)
-                val kind=if(group.type==C.TRACK_TYPE_AUDIO)loc("Ses","Audio") else loc("Altyazı","Subtitle")
-                val label=kind+": "+(fmt.language?:"?")+(if(fmt.label.isNullOrBlank())"" else " • "+fmt.label)
-                options.add(label to (group.type to TrackSelectionOverride(group.mediaTrackGroup,listOf(i))))
+        fun chooseType(type:Int) {
+            val list=mutableListOf<Pair<String,Boolean>>()
+            val actions=mutableListOf<()->Unit>()
+            if(type==C.TRACK_TYPE_TEXT){
+                val disabled=exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                list.add(loc("Altyazı Kapalı","Subtitles Off") to disabled)
+                actions.add {
+                    manualTrackChoice=true
+                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
+                }
+            }else{
+                list.add(loc("Türkçe öncelikli (Otomatik)","Turkish priority (Auto)") to
+                    exo.trackSelectionParameters.overrides.values.none{it.mediaTrackGroup.type==C.TRACK_TYPE_AUDIO})
+                actions.add {
+                    manualTrackChoice=true
+                    exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                        .setPreferredAudioLanguage("tr").build()
+                }
             }
+            exo.currentTracks.groups.forEach{g->
+                if(g.type==type){
+                    for(i in 0 until g.length){
+                        if(!g.isTrackSupported(i))continue
+                        val format=g.getTrackFormat(i)
+                        val trackLabel=(format.label?.takeIf{it.isNotBlank()}?:
+                            when(format.language?.lowercase()?.take(2)){
+                                "tr"->"Türkçe"
+                                "en"->"English"
+                                else->format.language?:"Bilinmeyen"
+                            })
+                        val chosen=g.isTrackSelected(i) &&
+                            !exo.trackSelectionParameters.disabledTrackTypes.contains(type)
+                        list.add(trackLabel to chosen)
+                        val override=TrackSelectionOverride(g.mediaTrackGroup,listOf(i))
+                        actions.add {
+                            manualTrackChoice=true
+                            exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(type,false)
+                                .setOverrideForType(override).build()
+                        }
+                    }
+                }
+            }
+            overlayMenu(if(type==C.TRACK_TYPE_AUDIO)loc("Ses Seçenekleri","Audio Tracks")
+                        else loc("Altyazı Seçenekleri","Subtitles"),
+                list,{index->actions[index]()},{after()})
         }
-        AlertDialog.Builder(activity).setTitle(loc("Ses ve Altyazı","Audio and Subtitles"))
-            .setItems(options.map{it.first}.toTypedArray()){_,which->
-                val (type,override)=options[which].second
-                val builder=exo.trackSelectionParameters.buildUpon()
-                if(override!=null)builder.setOverrideForType(override)
-                else if(type==C.TRACK_TYPE_TEXT)builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true)
-                else builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguage("tr")
-                if(override!=null && type==C.TRACK_TYPE_TEXT)builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
-                exo.trackSelectionParameters=builder.build()
-                if(type==C.TRACK_TYPE_AUDIO)audioPreference=if(override==null)"tr" else "custom"
-                else subtitlePreference=if(override==null)"off" else "custom"
-                preferences.edit().putString("audio",audioPreference).putString("subtitle",subtitlePreference).apply()
-                after()
-            }.setNegativeButton(loc("Kapat","Close")){_,_->after()}.show()
+        overlayMenu(loc("Ses ve Altyazı","Audio & Subtitles"),
+            listOf(loc("Ses Kanalı","Audio Tracks") to false,
+                loc("Altyazı","Subtitles") to false),
+            {index->chooseType(if(index==0)C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT)},
+            {after()})
     }
+
+    private fun formatMenu(video:PlayerView,after:()->Unit) {
+        val opts=listOf(
+            Triple("fit",loc("Ekrana Sığdır","Fit Screen"),"Orijinal oran"),
+            Triple("zoom",loc("Ekranı Doldur","Fill Screen"),"Kenarlar kırpılabilir"),
+            Triple("stretch",loc("Esnet","Stretch"),"Oran değişebilir"),
+            Triple("16:9","16:9","Geniş ekran"),
+            Triple("4:3","4:3","Klasik ekran")
+        )
+        overlayMenu(loc("Ekran Formatı","Video Aspect Ratio"),
+            opts.map{(key,name,_)->name to (currentVideoFormat==key)},
+            {index->
+                currentVideoFormat=opts[index].first
+                applyVideoFormat(video)
+            },{after()})
+    }
+
+    private fun applyVideoFormat(video:PlayerView) {
+        video.resizeMode=when(currentVideoFormat){
+            "zoom"->AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            "stretch"->AspectRatioFrameLayout.RESIZE_MODE_FILL
+            else->AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        val lp=video.layoutParams as? FrameLayout.LayoutParams ?:return
+        if(currentVideoFormat=="16:9"||currentVideoFormat=="4:3"){
+            val screen=activity.resources.displayMetrics
+            val target=if(currentVideoFormat=="16:9")16f/9f else 4f/3f
+            val width=screen.widthPixels
+            val height=screen.heightPixels
+            val desiredWidth=kotlin.math.min(width,(height*target).toInt())
+            val desiredHeight=kotlin.math.min(height,(width/target).toInt())
+            lp.width=desiredWidth
+            lp.height=desiredHeight
+            lp.gravity=Gravity.CENTER
+        }else{
+            lp.width=-1
+            lp.height=-1
+            lp.gravity=Gravity.CENTER
+        }
+        video.layoutParams=lp
+    }
+
     private fun fullScreen() {
         val exo=player?:return
         if(fullscreen!=null)return
@@ -762,6 +874,7 @@ class ProExperience(
         val dialog=Dialog(activity,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val frame=FrameLayout(activity).apply{setBackgroundColor(Color.BLACK)}
         val video=PlayerView(activity).apply{useController=false;player=exo}
+        applyVideoFormat(video)
         fullscreenView=video
         frame.addView(video,FrameLayout.LayoutParams(-1,-1))
         val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
@@ -773,7 +886,11 @@ class ProExperience(
         }
         val name=label(playing?.name ?: "",17f,true)
         top.addView(name,LinearLayout.LayoutParams(0,dp(52),1f))
-        if(!live)top.addView(button("⚙ "+loc("Ses / Altyazı","Audio / Subtitles")){
+        top.addView(button("▣ "+loc("Format","Aspect")){
+            reveal()
+            formatMenu(video){reveal()}
+        },LinearLayout.LayoutParams(dp(105),dp(50)))
+        top.addView(button("⚙ "+loc("Ses / Altyazı","Audio / Subtitles")){
             reveal()
             soundSubtitleMenu{reveal()}
         },LinearLayout.LayoutParams(dp(160),dp(50)))
