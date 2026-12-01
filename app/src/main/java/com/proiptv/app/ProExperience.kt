@@ -342,16 +342,16 @@ class ProExperience(
         val panel=col(14).apply{background=bg(SURFACE)}
         root.addView(panel)
         panel.addView(label(loc("Dil ayarı","Language"),18f,true))
-        panel.addView(button(if(language=="tr")"Türkçe  ✓":"Türkçe"){
+        panel.addView(button(if (language=="tr") "Türkçe  ✓" else "Türkçe") {
             language="tr";persistLanguage();settings()
         },LinearLayout.LayoutParams(-1,dp(47)))
-        panel.addView(button(if(language=="en")"English  ✓":"English"){
+        panel.addView(button(if (language=="en") "English  ✓" else "English") {
             language="en";persistLanguage();settings()
         },LinearLayout.LayoutParams(-1,dp(47)))
         space(panel,16)
         panel.addView(label(loc("Kullanıcı hesap bilgileri","Account information"),18f,true))
         panel.addView(label(loc("Kullanıcı adı: ","Username: ")+user,14f))
-        panel.addView(label(loc("Sağlayıcı: ","Provider: ")+if(server=="http://150431.rav6.com:80")loc("Varsayılan","Default") else "XtreamTV+",13f,false,SOFT))
+        panel.addView(label(loc("Sağlayıcı: ","Provider: ") + (if(server=="http://150431.rav6.com:80") loc("Varsayılan","Default") else "XtreamTV+"),13f,false,SOFT))
         panel.addView(button(loc("Hesapları görüntüle / değiştir","View / switch accounts")){onAccounts()},LinearLayout.LayoutParams(-1,dp(47)))
         panel.addView(button(loc("Yeni kullanıcı ekle","Add new user")){onAddAccount()},LinearLayout.LayoutParams(-1,dp(47)))
         space(panel,16)
