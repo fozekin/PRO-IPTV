@@ -510,6 +510,11 @@ class MainActivity : Activity() {
         return channels
     }
 
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (experience != null) experience?.handleBack() else super.onBackPressed()
+    }
+
     override fun onStop() {
         super.onStop()
         player?.pause()
