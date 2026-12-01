@@ -72,6 +72,7 @@ class ProExperience(
     private var episodeQueue:List<IptvItem> = emptyList()
     private var episodeIndex=-1
     private var fullscreenView:PlayerView?=null
+    private var refreshLivePreview:((IptvItem)->Unit)?=null
     private val uiHandler=Handler(Looper.getMainLooper())
     private var ticker:Runnable?=null
     private var selectedCategory=""
@@ -746,6 +747,7 @@ class ProExperience(
         right.addView(gridScroll,LinearLayout.LayoutParams(-1,0,1f))
 
         fun showPreview(item:IptvItem) {
+            preview?.player=null
             previewColumn.removeAllViews()
             val top=row()
             top.addView(label(item.name,13f,true),LinearLayout.LayoutParams(0,dp(36),1f))
@@ -819,6 +821,7 @@ class ProExperience(
             if(filtered.isEmpty())gridColumn.addView(label(loc("Bu kategoride içerik yok.","No content in this category."),14f,false,SOFT))
         }
         renderGrid={drawGrid()}
+        refreshLivePreview=if(type=="live")({item:IptvItem->showPreview(item)}) else null
         categories.addView(button(loc("Tüm içerikler","All content"),selectedCategory.isBlank()){
             selectedCategory="";displayCount=60;showCatalog(type)
         },LinearLayout.LayoutParams(-1,dp(49)))
@@ -849,6 +852,7 @@ class ProExperience(
             override fun afterTextChanged(s:Editable?){}
         })
         drawGrid()
+        if(type=="live")playing?.takeIf{it.type=="live"}?.let{showPreview(it)}
         activity.setContentView(root)
 
     }
@@ -1255,7 +1259,7 @@ class ProExperience(
             }
         }
         render()
-        panel.addView(button(loc("Altyazı Rengi ve Boyutu","Subtitle Color & Size"),true){
+        panel.addView(button(loc("Altyazı Stili","Subtitle Style"),true){
             dlg.dismiss()
             quickSubtitleDialog(after)
         },LinearLayout.LayoutParams(-1,dp(44)))
@@ -1341,10 +1345,6 @@ class ProExperience(
             reveal()
             soundSubtitleMenu{reveal()}
         },LinearLayout.LayoutParams(dp(160),dp(50)))
-        top.addView(button(loc("Altyazı Stili","Subtitle Style")){
-            reveal()
-            quickSubtitleDialog{reveal()}
-        },LinearLayout.LayoutParams(dp(135),dp(50)))
         top.addView(button("↶ "+loc("Geri","Back")){dialog.dismiss()},
             LinearLayout.LayoutParams(dp(92),dp(50)))
         overlay.addView(top)
@@ -1397,9 +1397,13 @@ class ProExperience(
         }
         val controls=row().apply{gravity=Gravity.CENTER}
         if(live){
-            controls.addView(button("❮ "+loc("Önceki","Previous")){changeLive(-1);reveal()},
+            controls.addView(button("❮ "+loc("Önceki","Previous")){
+                changeLive(-1);name.text=playing?.name?:"";reveal()
+            },
                 LinearLayout.LayoutParams(0,dp(52),1f))
-            controls.addView(button(loc("Sonraki","Next")+" ❯"){changeLive(1);reveal()},
+            controls.addView(button(loc("Sonraki","Next")+" ❯"){
+                changeLive(1);name.text=playing?.name?:"";reveal()
+            },
                 LinearLayout.LayoutParams(0,dp(52),1f))
         }else{
             if(type=="episode")controls.addView(button("⏮"){playAdjacentEpisode(-1);reveal()},
@@ -1445,8 +1449,12 @@ class ProExperience(
             video.player=null
             fullscreenView=null
             fullscreen=null
-            if(live)preview?.player=player
-            else {player?.release();player=null;playing=null;playParentId=""}
+            if(live){
+                val active=playing
+                if(active!=null && active.type=="live" && currentSection=="live"){
+                    refreshLivePreview?.invoke(active)
+                }else preview?.player=player
+            }else {player?.release();player=null;playing=null;playParentId=""}
         }
         fullscreen=dialog
         dialog.show()
