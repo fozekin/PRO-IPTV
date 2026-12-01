@@ -1344,7 +1344,11 @@ class ProExperience(
                 val line=row()
                 val hidden=this@ProExperience.visibility.isHidden(type,cat.id)
                 val locked=this@ProExperience.visibility.isLocked(type,cat.id)
-                val name=label(cat.name,13f,false,WHITE)
+                val name=label(cat.name+"  ›",13f,false,WHITE).apply{
+                    isClickable=true
+                    isFocusable=true
+                    setOnClickListener{contentItems(type,cat.id,cat.name)}
+                }
                 line.addView(name,LinearLayout.LayoutParams(0,dp(48),1f))
                 line.addView(button(if(hidden)loc("Göster","Show") else loc("Gizle","Hide"),hidden){
                     this@ProExperience.visibility.toggle(type,cat.id,false);contentManagement()
@@ -1365,6 +1369,72 @@ class ProExperience(
         body.addView(label(loc("Gizleme ve koruma yalnızca bu IPTV hesabı için geçerlidir.",
             "Hidden and protected choices apply only to this IPTV account."),
             12f,false,SOFT))
+        activity.setContentView(root)
+    }
+
+    private fun contentItems(type:String,category:String,categoryTitle:String){
+        val (root,right)=settingsShell("content")
+        val body=col(8)
+        right.addView(body,LinearLayout.LayoutParams(-1,-1))
+        val nav=row()
+        nav.addView(label(categoryTitle,20f,true,0xFFDDB4FF.toInt()),
+            LinearLayout.LayoutParams(0,dp(45),1f))
+        nav.addView(button(loc("Geri","Back")){contentManagement()},
+            LinearLayout.LayoutParams(dp(100),dp(44)))
+        body.addView(nav)
+        val query=EditText(activity).apply{
+            hint=loc("Kanal / film / dizi ara","Search channel / movie / series")
+            setTextColor(WHITE);setHintTextColor(SOFT);setSingleLine(true)
+        }
+        body.addView(query,LinearLayout.LayoutParams(-1,dp(44)))
+        val list=ListView(activity).apply{dividerHeight=dp(2)}
+        body.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        val all=(cache[type]?.items ?: emptyList()).filter{it.category==category}
+        var display=all
+        val adapter=object:android.widget.BaseAdapter(){
+            override fun getCount()=display.size
+            override fun getItem(position:Int):Any=display[position]
+            override fun getItemId(position:Int)=position.toLong()
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                val item=display[position]
+                val line=row().apply{setPadding(dp(7),dp(3),dp(7),dp(3))}
+                line.addView(label(item.name,14f),LinearLayout.LayoutParams(0,dp(50),1f))
+                val hidden= this@ProExperience.visibility.visible(type,item,categoryTitle).not()&&
+                    !this@ProExperience.visibility.isLocked(type,category)
+                line.addView(button(loc("Gizle","Hide"),hidden){
+                    this@ProExperience.visibility.toggleItem(type,item.id)
+                    notifyDataSetChanged()
+                },LinearLayout.LayoutParams(dp(90),dp(45)))
+                line.addView(button(loc("PIN","PIN")){
+                    if(!this@ProExperience.visibility.hasPin())
+                        pinPrompt(true){
+                            this@ProExperience.visibility.toggleItem(type,item.id,true)
+                            notifyDataSetChanged()
+                        }
+                    else if(!this@ProExperience.visibility.unlocked())
+                        pinPrompt {
+                            this@ProExperience.visibility.toggleItem(type,item.id,true)
+                            notifyDataSetChanged()
+                        }
+                    else {
+                        this@ProExperience.visibility.toggleItem(type,item.id,true)
+                        notifyDataSetChanged()
+                    }
+                },LinearLayout.LayoutParams(dp(80),dp(45)).apply{leftMargin=dp(5)})
+                return line
+            }
+        }
+        list.adapter=adapter
+        query.addTextChangedListener(object:TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
+                display=all.filter{it.name.contains(s.toString(),true)}
+                adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s:Editable?){}
+        })
+        body.addView(label(loc("Gizleme ve PIN koruması yalnızca bu hesaba uygulanır.",
+            "Hide and PIN settings apply only to this account."),12f,false,SOFT))
         activity.setContentView(root)
     }
 
