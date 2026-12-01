@@ -45,7 +45,7 @@ import java.text.DateFormat
 import java.util.Date
 
 private const val NIGHT=0xFF0B0814.toInt()
-private const val SURFACE=0xFF191329.toInt()
+private const val SURFACE=0xCB191329.toInt()
 private const val VIOLET=0xFF9333EA.toInt()
 private const val WHITE=0xFFF7F4FA.toInt()
 private const val SOFT=0xFFB1A3BF.toInt()
@@ -301,6 +301,7 @@ class ProExperience(
         return box
     }
 
+    // All non-video screens share the same full-screen Purple Premium artwork.
     private fun premiumGradient():android.graphics.drawable.Drawable=PremiumBackdrop()
 
     private fun premiumTile(actionTitle:String,symbol:String,countTitle:String,doClick:()->Unit):View {
@@ -1903,7 +1904,7 @@ class ProExperience(
             else -> {
                 content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
                 space(content,12)
-                content.addView(label("Purple Premium • v1.0.0",17f,true))
+                content.addView(label("Purple Premium • v1.0.1",17f,true))
                 content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
                     "geliştirilmiş IPTV oynatıcı.",
                     "IPTV player for Android TV, Android phones and BlueStacks."),
