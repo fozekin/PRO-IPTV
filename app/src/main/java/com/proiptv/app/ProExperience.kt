@@ -640,6 +640,14 @@ class ProExperience(
             contentDescription=loc("Canlı önizleme, tam ekran için OK","Live preview, press OK for fullscreen")
         }
         miniPlayer.addView(view,FrameLayout.LayoutParams(-1,-1))
+        // PlayerView's native surface may intercept mouse double-clicks.
+        val miniTapLayer=View(activity).apply{
+            isClickable=true
+            isFocusable=false
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
+        }
+        miniPlayer.addView(miniTapLayer,FrameLayout.LayoutParams(-1,-1))
         // BlueStacks may send hover/touch to the PlayerView child, not its parent.
         // Keep a faint fullscreen control available even without hover support.
         val fullscreenOverlay=button("⛶") { if(player!=null)fullScreen() }.apply{
@@ -664,8 +672,7 @@ class ProExperience(
         miniPlayer.setOnHoverListener(hoverHandler)
         fullscreenOverlay.setOnHoverListener(hoverHandler)
         // A touch listener on the actual video surface handles double-clicks.
-        view.setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
-        miniPlayer.setOnTouchListener(DoubleTapHandler(activity){if(player!=null)fullScreen()})
+        miniTapLayer.setOnHoverListener(hoverHandler)
         miniPlayer.setOnKeyListener { _,key,event->
             if(event.action==KeyEvent.ACTION_DOWN &&
                 (key==KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -1376,9 +1383,16 @@ class ProExperience(
         applyVideoFormat(video)
         fullscreenView=video
         frame.addView(video,FrameLayout.LayoutParams(-1,-1))
+        // Transparent touch target sits above the SurfaceView and below controls.
+        val fullscreenTapLayer=View(activity).apply{
+            isClickable=true
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        frame.addView(fullscreenTapLayer,FrameLayout.LayoutParams(-1,-1))
         val overlay=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
         frame.addView(overlay,FrameLayout.LayoutParams(-1,-1))
         var reveal:()->Unit={}
+        var closeFullscreen:()->Unit={dialog.dismiss()}
         val top=row().apply{
             setPadding(dp(12),dp(5),dp(12),dp(5))
             setBackgroundColor(0xBA090611.toInt())
@@ -1393,7 +1407,7 @@ class ProExperience(
             reveal()
             soundSubtitleMenu{reveal()}
         },LinearLayout.LayoutParams(dp(160),dp(50)))
-        top.addView(button("↶ "+loc("Geri","Back")){dialog.dismiss()},
+        top.addView(button("↶ "+loc("Geri","Back")){closeFullscreen()},
             LinearLayout.LayoutParams(dp(92),dp(50)))
         overlay.addView(top)
         overlay.addView(View(activity),LinearLayout.LayoutParams(1,0,1f))
@@ -1475,6 +1489,25 @@ class ProExperience(
             uiHandler.postDelayed(hide!!,5000)
         }
         reveal={show()}
+        var transferred=false
+        fun transferToPreview(){
+            if(!live || transferred)return
+            val active=playing
+            if(active!=null && active.type=="live" && currentSection=="live"){
+                refreshLivePreview?.invoke(active)
+            }
+            val target=preview
+            val current=player
+            if(target!=null && current!=null){
+                PlayerView.switchTargetView(current,video,target)
+                transferred=true
+            }
+        }
+        // Move the video surface while both views are still attached.
+        closeFullscreen={
+            transferToPreview()
+            dialog.dismiss()
+        }
         var lastFullscreenTap=0L
         fun handleFullscreenTouch(event:MotionEvent):Boolean {
             when(event.actionMasked){
@@ -1483,7 +1516,7 @@ class ProExperience(
                     val now=SystemClock.uptimeMillis()
                     if(now-lastFullscreenTap in 1L..330L){
                         lastFullscreenTap=0L
-                        dialog.dismiss()
+                        closeFullscreen()
                     }else{
                         lastFullscreenTap=now
                         show()
@@ -1493,13 +1526,13 @@ class ProExperience(
             }
             return true
         }
+        fullscreenTapLayer.setOnTouchListener{_,event->handleFullscreenTouch(event)}
         video.setOnTouchListener{_,event->handleFullscreenTouch(event)}
-        overlay.setOnTouchListener{_,event->handleFullscreenTouch(event)}
         dialog.setOnKeyListener{_,key,event->
             if(event.action==KeyEvent.ACTION_DOWN){
                 val hidden=overlay.visibility!=View.VISIBLE
                 show()
-                if(key==KeyEvent.KEYCODE_BACK){dialog.dismiss();true}
+                if(key==KeyEvent.KEYCODE_BACK){closeFullscreen();true}
                 else hidden
             }else false
         }
@@ -1510,22 +1543,9 @@ class ProExperience(
             ticker=null
             saveCurrentPosition()
             if(live){
-                val active=playing
-                if(active!=null && active.type=="live" && currentSection=="live"){
-                    // Update the preview's channel label without releasing playback.
-                    refreshLivePreview?.invoke(active)
-                }
-                // Media3 transfers its video surface from the dismissed dialog
-                // back to the attached mini player without restarting the stream.
-                val target=preview
-                val current=player
-                if(target!=null && current!=null){
-                    PlayerView.switchTargetView(current,video,target)
-                    target.post {
-                        if(fullscreen==null && preview===target && player===current
-                            && target.player!==current)target.player=current
-                    }
-                }else video.player=null
+                // System Back may dismiss the dialog without our click handler.
+                transferToPreview()
+                if(!transferred)video.player=null
             }else {
                 video.player=null
                 player?.release();player=null;playing=null;playParentId=""
