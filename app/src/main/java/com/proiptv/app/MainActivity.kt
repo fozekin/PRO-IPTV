@@ -194,22 +194,34 @@ class MainActivity : Activity() {
         spacer(panel, 10)
         panel.addView(text("Sağlayıcınızı seçin", 14f, MUTED))
         spacer(panel, 14)
-        panel.addView(button("Varsayılan  •  Kullanıcı adı ve parola", true) {
+        val providerOptions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val defaultButton = button("Varsayılan\nKullanıcı adı + Parola", true) {
             accountServer = XTREAMTV_SERVER
             showForm(defaultProvider = true)
-        }, LinearLayout.LayoutParams(-1, dp(58)))
-        spacer(panel, 12)
-        panel.addView(button("XtreamTV+  •  Kullanıcı adı, parola ve URL") {
+        }
+        val customButton = button("XtreamTV+\nKullanıcı adı + Parola + URL") {
             accountServer = ""
             showForm(defaultProvider = false)
-        }, LinearLayout.LayoutParams(-1, dp(58)))
+        }
+        val leftParams = LinearLayout.LayoutParams(0, dp(90), 1f).apply {
+            rightMargin = dp(6)
+        }
+        val rightParams = LinearLayout.LayoutParams(0, dp(90), 1f).apply {
+            leftMargin = dp(6)
+        }
+        providerOptions.addView(defaultButton, leftParams)
+        providerOptions.addView(customButton, rightParams)
+        panel.addView(providerOptions, LinearLayout.LayoutParams(-1, dp(90)))
         if (accounts.isNotEmpty()) {
             spacer(panel, 16)
             panel.addView(button("Kullanıcı listesine dön") { showEntry() },
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.7.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.8.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -288,7 +300,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.6.1", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.8.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
