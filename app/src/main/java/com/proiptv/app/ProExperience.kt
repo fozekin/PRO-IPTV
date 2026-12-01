@@ -91,6 +91,7 @@ class ProExperience(
     private var subtitlePreference=preferences.getString("subtitle","auto") ?: "auto"
     private var manualTrackChoice=false
     private var currentVideoFormat="fit"
+    private val visibility=ContentRules(activity,server,user)
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
@@ -242,7 +243,7 @@ class ProExperience(
 
     private fun premiumGradient():android.graphics.drawable.Drawable=PremiumBackdrop()
 
-    private fun premiumTile(actionTitle:String,symbol:String,doClick:()->Unit):View {
+    private fun premiumTile(actionTitle:String,symbol:String,countTitle:String,doClick:()->Unit):View {
         val tile=col(4).apply {
             gravity=Gravity.CENTER
             isFocusable=true
@@ -265,8 +266,10 @@ class ProExperience(
         }
         tile.addView(label(description,12f,false,0xFFCCB6DC.toInt()).apply{gravity=Gravity.CENTER},
             LinearLayout.LayoutParams(-1,dp(31)))
-        tile.addView(label("◉",18f,false,0xFFD5A1F8.toInt()).apply{gravity=Gravity.CENTER},
-            LinearLayout.LayoutParams(-1,dp(35)))
+        tile.addView(label(countTitle,16f,true,0xFFE3BAFF.toInt()).apply{
+            gravity=Gravity.CENTER
+            background=bg(0x783E155D.toInt(),15f)
+        },LinearLayout.LayoutParams(-1,dp(38)).apply{leftMargin=dp(20);rightMargin=dp(20);bottomMargin=dp(8)})
         tile.setOnFocusChangeListener{_,focused->paint(focused)}
         tile.setOnClickListener{doClick()}
         paint(false)
@@ -316,11 +319,17 @@ class ProExperience(
         val tiles=row().apply{gravity=Gravity.CENTER}
         var firstTile:View?=null
         listOf(
-            Triple("live",loc("CANLI TV","LIVE TV"),"live"),
+            Triple("live",loc("CANLI","LIVE"),"live"),
             Triple("vod",loc("FİLMLER","MOVIES"),"vod"),
             Triple("series",loc("DİZİLER","SERIES"),"series")
         ).forEach{(type,title,icon)->
-            val tile=premiumTile(title,icon) {
+            val count=cache[type]?.let{listing->visibility.visibleItems(type,listing).distinctBy{it.id}.size} ?: 0
+            val countTitle=when(type){
+                "live"->loc("$count Kanal","$count Channels")
+                "vod"->loc("$count Film","$count Movies")
+                else->loc("$count Dizi","$count Series")
+            }
+            val tile=premiumTile(title,icon,countTitle) {
                 stopPlayback();selectedCategory="";searchTerm="";displayCount=60
                 if(type=="live")showCategories(type) else showCatalog(type)
             }
@@ -367,8 +376,9 @@ class ProExperience(
                         (endCal.timeInMillis-cursor.timeInMillis).coerceAtLeast(0L)
                     ).toInt()
                     expiry.text=if(endCal.timeInMillis<=nowCal.timeInMillis)
-                        "Bitiş: $formatted • Süre doldu"
-                    else "Bitiş: $formatted • Kalan: $months ay $days gün"
+                        loc("Bitiş: $formatted • Süre doldu","Expires: $formatted • Expired")
+                    else loc("Bitiş: $formatted • Kalan: $months ay $days gün",
+                        "Expires: $formatted • Left: $months months $days days")
                     expiry.setTextColor(if(days<=7&&months==0)0xFFFFA366.toInt() else WHITE)
                 }
                 uiHandler.postDelayed(this,30_000)
@@ -430,7 +440,13 @@ class ProExperience(
         lastCategoryType=type
         currentSection="categories"
         selectedCategory=""
-        val listing=cache[type]?:IptvListing(emptyList(),emptyList())
+        val raw=cache[type]?:IptvListing(emptyList(),emptyList())
+        val listing=raw.copy(items=visibility.visibleItems(type,raw),
+            categories=raw.categories.filter{cat->
+                !visibility.isHidden(type,cat.id) &&
+                !(visibility.isLocked(type,cat.id)&&!visibility.unlocked()) &&
+                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+            })
         val counts=listing.items.groupingBy{it.category}.eachCount()
         val root=base(categoryTitle(type))
         val scroll=ScrollView(activity)
@@ -465,7 +481,13 @@ class ProExperience(
         preview?.player=null
         preview=null
         currentSection="live"
-        val listing=cache["live"]?:IptvListing(emptyList(),emptyList())
+        val raw=cache["live"]?:IptvListing(emptyList(),emptyList())
+        val listing=raw.copy(items=visibility.visibleItems("live",raw),
+            categories=raw.categories.filter{cat->
+                !visibility.isHidden("live",cat.id)&&
+                !(visibility.isLocked("live",cat.id)&&!visibility.unlocked())&&
+                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+            })
         activeLiveChannels=listing.items.filter{selectedCategory.isBlank()||it.category==selectedCategory}
         val root=base(sectionTitle("live"))
         val controls=row()
@@ -583,7 +605,13 @@ class ProExperience(
         lastCategoryType=type
         val title=when(type){"live"->loc("Canlı TV","Live TV");"vod"->loc("Filmler","Movies");else->loc("Diziler","Series")}
         val root=base(title)
-        val listing=cache[type] ?: IptvListing(emptyList(),emptyList())
+        val raw=cache[type] ?: IptvListing(emptyList(),emptyList())
+        val listing=raw.copy(items=visibility.visibleItems(type,raw),
+            categories=raw.categories.filter{cat->
+                !visibility.isHidden(type,cat.id)&&
+                !(visibility.isLocked(type,cat.id)&&!visibility.unlocked())&&
+                !(visibility.isAdult(cat.name)&&!visibility.unlocked())
+            })
         val categoryCounts=listing.items.groupingBy{it.category}.eachCount()
         val content=row()
         root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
@@ -1188,18 +1216,23 @@ class ProExperience(
         root.addView(layout,LinearLayout.LayoutParams(-1,0,1f))
         val side=col(6).apply{background=bg(0xBD190C2C.toInt())}
         val menu=listOf(
-            "Genel Ayarlar","Oynatma Ayarları","Liste Yönetimi",
-            "Liste Güncelle","İnternet Hız Testi","Hakkında"
+            loc("Genel Ayarlar","General Settings"),
+            loc("Oynatma Ayarları","Playback Settings"),
+            loc("İçerik Yönetimi","Content Management"),
+            loc("Liste Güncelle","Refresh Playlists"),
+            loc("İnternet Hız Testi","Internet Speed Test"),
+            loc("Hakkında","About")
         )
         menu.forEachIndexed{index,title->
             val chosen=(section=="speed"&&index==4)||
                 (section=="general"&&index==0)||(section=="playback"&&index==1)||
-                (section=="lists"&&index==2)||(section=="about"&&index==5)
+                (section=="lists"&&index==2)||(section=="content"&&index==2)||
+                (section=="about"&&index==5)
             val option=button(title,chosen){
                 when(index){
                     0->settings()
                     1->settingsPage("playback")
-                    2->settingsPage("lists")
+                    2->contentManagement()
                     3->refresh()
                     4->networkTest()
                     5->settingsPage("about")
@@ -1290,10 +1323,10 @@ class ProExperience(
         space(panel,12)
         panel.addView(label(loc("Dil","Language"),17f,true))
         val langs=row()
-        langs.addView(button(if(language=="tr")"✓ Türkçe" else "Türkçe",language=="tr"){
+        langs.addView(button(if(language=="tr")"✓ TR — Türkçe" else "TR — Türkçe",language=="tr"){
             language="tr";persistLanguage();settings()
         },LinearLayout.LayoutParams(0,dp(48),1f))
-        langs.addView(button(if(language=="en")"✓ English" else "English",language=="en"){
+        langs.addView(button(if(language=="en")"✓ EN — English" else "EN — English",language=="en"){
             language="en";persistLanguage();settings()
         },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(9)})
         panel.addView(langs)
