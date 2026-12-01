@@ -757,7 +757,13 @@ class ProExperience(
             val poster=image(item.image,105,if(type=="live")78 else 140)
             card.addView(poster,LinearLayout.LayoutParams(-1,dp(if(type=="live")78 else 140)))
             card.addView(label(item.name,12f).apply{maxLines=2;gravity=Gravity.CENTER},
-                LinearLayout.LayoutParams(-1,dp(43)))
+                LinearLayout.LayoutParams(-1,dp(if(selectedCategory=="__continue__")31 else 43)))
+            if(selectedCategory=="__continue__"){
+                card.addView(button(loc("Listeden Kaldır","Remove")){
+                    watchLibrary.remove(type,item.id)
+                    drawGrid()
+                },LinearLayout.LayoutParams(-1,dp(30)))
+            }
             card.setOnClickListener {
                 if(type=="live") {
                     play(item)
@@ -769,10 +775,15 @@ class ProExperience(
 
         fun drawGrid() {
             gridColumn.removeAllViews()
-            val filtered=listing.items.filter{
-                (selectedCategory.isBlank() || it.category==selectedCategory) &&
-                    it.name.contains(searchTerm,true)
-            }.let { if(sortAlphabetically)it.sortedBy{x->x.name.lowercase()}else it }
+            val available=when(selectedCategory){
+                "__continue__"->watchLibrary.continueItems(type,listing.items)
+                "__new__"->watchLibrary.newItems(type,listing.items)
+                else->listing.items.filter{selectedCategory.isBlank()||it.category==selectedCategory}
+            }
+            val filtered=available.filter{it.name.contains(searchTerm,true)}.let{
+                if(sortAlphabetically && selectedCategory!="__continue__")
+                    it.sortedBy{x->x.name.lowercase()}else it
+            }
             val cols=if(activity.resources.configuration.orientation==2)5 else 3
             filtered.take(displayCount).chunked(cols).forEach { group ->
                 val line=row()
@@ -793,6 +804,18 @@ class ProExperience(
         categories.addView(button(loc("Tüm içerikler","All content"),selectedCategory.isBlank()){
             selectedCategory="";displayCount=60;showCatalog(type)
         },LinearLayout.LayoutParams(-1,dp(49)))
+        if(type=="vod"||type=="series"){
+            val resumeCount=watchLibrary.continueItems(type,listing.items).size
+            val newCount=watchLibrary.newItems(type,listing.items).size
+            categories.addView(button(loc("▶ Devam Et","▶ Continue")+" ($resumeCount)",
+                selectedCategory=="__continue__"){
+                selectedCategory="__continue__";displayCount=60;showCatalog(type)
+            },LinearLayout.LayoutParams(-1,dp(50)))
+            categories.addView(button(loc("✦ Yeni Eklenenler","✦ New Arrivals")+" ($newCount)",
+                selectedCategory=="__new__"){
+                selectedCategory="__new__";displayCount=60;showCatalog(type)
+            },LinearLayout.LayoutParams(-1,dp(50)))
+        }
         listing.categories.forEach{cat->
             val count=categoryCounts[cat.id] ?: 0
             categories.addView(button("${cat.name} ($count)",selectedCategory==cat.id){
@@ -846,7 +869,8 @@ class ProExperience(
                 details.removeAllViews()
                 if(item.type=="vod"){
                     details.addView(button(loc("FİLMİ OYNAT","PLAY MOVIE"),true){
-                        play(item);fullScreen()
+                        val last=watchLibrary.position("vod",item.id)
+                        play(item,last?.milliseconds?:0L);fullScreen()
                     },LinearLayout.LayoutParams(-1,dp(48)))
                 }else{
                     if(result.seasons.isEmpty())details.addView(label(loc("Sezon bilgisi bulunamadı.","No season information.")))
@@ -857,6 +881,19 @@ class ProExperience(
                         seasonTabs.addView(tabs)
                         details.addView(seasonTabs,LinearLayout.LayoutParams(-1,dp(59)))
                         val episodeList=col(3)
+                        val saved=watchLibrary.position("series",item.id)
+                        if(saved!=null){
+                            val savedSeason=result.seasons.find{it.number==saved.season}
+                            val savedEpisode=savedSeason?.episodes?.find{it.id==saved.episodeId}
+                            if(savedEpisode!=null){
+                                details.addView(button(loc("▶ KALDIĞIN YERDEN DEVAM ET",
+                                    "▶ RESUME SERIES"),true){
+                                    episodeQueue=savedSeason.episodes
+                                    episodeIndex=episodeQueue.indexOfFirst{it.id==saved.episodeId}
+                                    play(savedEpisode,saved.milliseconds);fullScreen()
+                                },LinearLayout.LayoutParams(-1,dp(50)))
+                            }
+                        }
                         details.addView(episodeList)
                         fun selectSeason(number:Int) {
                             val active=result.seasons.first{it.number==number}
