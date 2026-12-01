@@ -121,7 +121,7 @@ class ProExperience(
             tile.addView(label(icon,34f,true,VIOLET).apply{gravity=Gravity.CENTER})
             tile.addView(label(title,15f,true).apply{gravity=Gravity.CENTER})
             tile.setOnClickListener{stopPlayback();selectedCategory="";searchTerm="";displayCount=60;showCategories(type)}
-            val p=LinearLayout.LayoutParams(0,0,1f);p.setMargins(dp(5),0,dp(5),0)
+            val p=LinearLayout.LayoutParams(0,-1,1f);p.setMargins(dp(5),0,dp(5),0)
             row.addView(tile,p)
         }
         container.addView(row,LinearLayout.LayoutParams(-1,0,1f))
