@@ -93,6 +93,52 @@ class ProExperience(
     private var currentVideoFormat="fit"
     private val visibility=ContentRules(activity,server,user)
     private val subtitles=SubtitlePrefs(activity)
+    private var homeView:View?=null
+    private var updateHomeClock:(()->Unit)?=null
+    private var countGeneration=0
+    private var completedCountGeneration=-1
+    private var countTaskRunning=false
+    private val countLabels=HashMap<String,TextView>()
+    private val lastCounts=HashMap<String,Int>()
+
+    private fun invalidateHomeCounts(){
+        countGeneration++
+        if(currentSection=="home")updateHomeCounts()
+    }
+    private fun updateHomeCounts(){
+        if(completedCountGeneration==countGeneration){
+            for((type,label) in countLabels)label.text=countCaption(type,lastCounts[type]?:0)
+            return
+        }
+        if(countTaskRunning)return
+        countTaskRunning=true
+        val generation=countGeneration
+        val snapshot=listOf("live","vod","series").associateWith{
+            cache[it]?:IptvListing(emptyList(),emptyList())
+        }
+        Thread{
+            val computed=snapshot.mapValues{(type,listing)->
+                this@ProExperience.visibility.visibleItems(type,listing).distinctBy{it.id}.size
+            }
+            activity.runOnUiThread{
+                countTaskRunning=false
+                if(generation==countGeneration){
+                    lastCounts.clear();lastCounts.putAll(computed)
+                    completedCountGeneration=generation
+                    if(currentSection=="home"){
+                        for((type,label) in countLabels){
+                            label.text=countCaption(type,computed[type]?:0)
+                        }
+                    }
+                }else updateHomeCounts()
+            }
+        }.start()
+    }
+    private fun countCaption(type:String,count:Int):String=when(type){
+        "live"->loc("$count Kanal","$count Channels")
+        "vod"->loc("$count Film","$count Movies")
+        else->loc("$count Dizi","$count Series")
+    }
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
@@ -275,6 +321,7 @@ class ProExperience(
         tile.addView(label(description,12f,false,0xFFCCB6DC.toInt()).apply{gravity=Gravity.CENTER},
             LinearLayout.LayoutParams(-1,dp(31)))
         tile.addView(label(countTitle,16f,true,0xFFE3BAFF.toInt()).apply{
+            tag="counter_$symbol"
             gravity=Gravity.CENTER
             background=bg(0x783E155D.toInt(),15f)
         },LinearLayout.LayoutParams(-1,dp(38)).apply{leftMargin=dp(20);rightMargin=dp(20);bottomMargin=dp(8)})
@@ -320,6 +367,13 @@ class ProExperience(
     fun home() {
         stopPlayback()
         currentSection="home"
+        homeView?.let{existing->
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            activity.setContentView(existing)
+            updateHomeClock?.invoke()
+            updateHomeCounts()
+            return
+        }
         val root=col(13).apply{background=premiumGradient()}
         root.addView(brandedTop(true))
         val content=col(7).apply{gravity=Gravity.CENTER}
@@ -331,16 +385,11 @@ class ProExperience(
             Triple("vod",loc("FİLMLER","MOVIES"),"vod"),
             Triple("series",loc("DİZİLER","SERIES"),"series")
         ).forEach{(type,title,icon)->
-            val count=cache[type]?.let{listing->this@ProExperience.visibility.visibleItems(type,listing).distinctBy{it.id}.size} ?: 0
-            val countTitle=when(type){
-                "live"->loc("$count Kanal","$count Channels")
-                "vod"->loc("$count Film","$count Movies")
-                else->loc("$count Dizi","$count Series")
-            }
-            val tile=premiumTile(title,icon,countTitle) {
+            val tile=premiumTile(title,icon,loc("Yükleniyor…","Loading…")) {
                 stopPlayback();selectedCategory="";searchTerm="";displayCount=60
                 if(type=="live")showCategories(type) else showCatalog(type)
             }
+            countLabels[type]=tile.findViewWithTag<TextView>("counter_$type")
             if(firstTile==null)firstTile=tile
             tiles.addView(tile,LinearLayout.LayoutParams(0,-1,1f).apply{
                 leftMargin=dp(7);rightMargin=dp(7)
@@ -392,8 +441,14 @@ class ProExperience(
                 uiHandler.postDelayed(this,30_000)
             }
         }
-        uiHandler.post(clock)
+        updateHomeClock={
+            uiHandler.removeCallbacks(clock)
+            clock.run()
+        }
+        homeView=root
         activity.setContentView(root)
+        updateHomeClock?.invoke()
+        updateHomeCounts()
         firstTile?.requestFocus()
         if(cache.values.all{it.items.isEmpty()})refresh()
     }
@@ -412,7 +467,6 @@ class ProExperience(
         playing=null
     }
     private fun navigateHome() {
-        stopPlayback()
         home()
     }
     fun confirmExit() {
@@ -1649,10 +1703,10 @@ class ProExperience(
         panel.addView(label(loc("Dil","Language"),17f,true))
         val langs=row()
         langs.addView(button(if(language=="tr")"✓ TR — Türkçe" else "TR — Türkçe",language=="tr"){
-            language="tr";persistLanguage();settings()
+            language="tr";persistLanguage();homeView=null;settings()
         },LinearLayout.LayoutParams(0,dp(48),1f))
         langs.addView(button(if(language=="en")"✓ EN — English" else "EN — English",language=="en"){
-            language="en";persistLanguage();settings()
+            language="en";persistLanguage();homeView=null;settings()
         },LinearLayout.LayoutParams(0,dp(48),1f).apply{leftMargin=dp(9)})
         panel.addView(langs)
         space(panel,16)
@@ -1965,6 +2019,7 @@ class ProExperience(
                 for(type in listOf("live","vod","series"))result[type]=IptvData.read(activity,server,user,type)
                 activity.runOnUiThread{
                     cache.putAll(result);refreshing=false
+                    invalidateHomeCounts()
                     finish(true,loc("İçerik listeleri hazır.","Content lists are ready."))
                 }
             }catch(e:Exception){
