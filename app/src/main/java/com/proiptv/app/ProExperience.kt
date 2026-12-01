@@ -498,24 +498,51 @@ class ProExperience(
                     },LinearLayout.LayoutParams(-1,dp(48)))
                 }else{
                     if(result.seasons.isEmpty())details.addView(label(loc("Sezon bilgisi bulunamadı.","No season information.")))
-                    result.seasons.forEach{season->
-                        val group=col(6)
-                        details.addView(button(loc("Sezon ","Season ")+season.number,true){
-                            if(group.parent==null){
-                                details.addView(group)
-                                season.episodes.forEach{ ep->
-                                    group.addView(button(ep.name){
-                                        play(ep);showInlinePlayer(details,ep)
-                                    },LinearLayout.LayoutParams(-1,dp(48)))
+                    else {
+                        details.addView(label(loc("SEZONLAR","SEASONS"),17f,true))
+                        val seasonTabs=HorizontalScrollView(activity).apply{isHorizontalScrollBarEnabled=false}
+                        val tabs=row()
+                        seasonTabs.addView(tabs)
+                        details.addView(seasonTabs,LinearLayout.LayoutParams(-1,dp(59)))
+                        val episodeList=col(3)
+                        details.addView(episodeList)
+                        fun selectSeason(number:Int) {
+                            val active=result.seasons.first{it.number==number}
+                            episodeQueue=active.episodes
+                            episodeIndex=-1
+                            tabs.removeAllViews()
+                            result.seasons.forEach{season->
+                                val tab=button(loc("Sezon ","Season ")+season.number,season.number==number) {
+                                    selectSeason(season.number)
                                 }
-                            }else details.removeView(group)
-                        },LinearLayout.LayoutParams(-1,dp(48)))
+                                val layout=LinearLayout.LayoutParams(dp(125),dp(48)).apply{rightMargin=dp(7)}
+                                tabs.addView(tab,layout)
+                            }
+                            episodeList.removeAllViews()
+                            episodeList.addView(label(loc("BÖLÜMLER","EPISODES")+" ("+active.episodes.size+")",16f,true))
+                            active.episodes.forEachIndexed{index,ep->
+                                val line=row().apply{background=bg(SURFACE,8f);setPadding(dp(6),dp(4),dp(6),dp(4))}
+                                line.addView(image(ep.image,76,48),LinearLayout.LayoutParams(dp(76),dp(48)))
+                                line.addView(label(ep.name,14f),LinearLayout.LayoutParams(0,dp(52),1f))
+                                line.addView(label("▶",20f,true,VIOLET))
+                                line.isFocusable=true
+                                line.setOnClickListener{
+                                    episodeQueue=active.episodes
+                                    episodeIndex=index
+                                    play(ep);showInlinePlayer(details,ep)
+                                }
+                                episodeList.addView(line,LinearLayout.LayoutParams(-1,dp(62)))
+                                space(episodeList,4)
+                            }
+                        }
+                        selectSeason(result.seasons.first().number)
                     }
                 }
             }
         }.start()
     }
     private fun showInlinePlayer(container:LinearLayout,item:IptvItem) {
+        preview?.player=null
         val box=col(4)
         val bar=row()
         bar.addView(label(item.name,13f,true),LinearLayout.LayoutParams(0,dp(43),1f))
@@ -525,6 +552,9 @@ class ProExperience(
         box.addView(preview,LinearLayout.LayoutParams(-1,dp(220)))
         preview?.player=player
         preview?.setOnTouchListener(DoubleTapHandler(activity){fullScreen()})
+        val previous=container.findViewWithTag<View>("inline_player")
+        if(previous!=null)container.removeView(previous)
+        box.tag="inline_player"
         container.addView(box,0)
     }
     private fun play(item:IptvItem) {
