@@ -137,7 +137,7 @@ class MainActivity : Activity() {
             panel.addView(text("Kayıtlı kullanıcılar", 17f, TEXT, true))
             spacer(panel, 8)
             accounts.forEach { account ->
-                panel.addView(button(account.username + if (account.server == XTREAMTV_SERVER) "  •  XtreamTV+" else "  •  Diğer Sağlayıcı") {
+                panel.addView(button(account.username + if (account.server == XTREAMTV_SERVER) "  •  Varsayılan" else "  •  XtreamTV+") {
                     accountUser = account.username
                     accountServer = account.server
                     val savedPassword = readEncryptedPassword(account)
@@ -191,12 +191,12 @@ class MainActivity : Activity() {
         spacer(panel, 10)
         panel.addView(text("Sağlayıcınızı seçin", 14f, MUTED))
         spacer(panel, 14)
-        panel.addView(button("XtreamTV+  •  Kullanıcı adı ve parola", true) {
+        panel.addView(button("Varsayılan  •  Kullanıcı adı ve parola", true) {
             accountServer = XTREAMTV_SERVER
             showForm(defaultProvider = true)
         }, LinearLayout.LayoutParams(-1, dp(58)))
         spacer(panel, 12)
-        panel.addView(button("Diğer Sağlayıcı  •  Kullanıcı adı, parola ve adres") {
+        panel.addView(button("XtreamTV+  •  Kullanıcı adı, parola ve URL") {
             accountServer = ""
             showForm(defaultProvider = false)
         }, LinearLayout.LayoutParams(-1, dp(58)))
@@ -206,7 +206,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.6.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.6.1", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         spacer(outer, 22)
         val panel = column().apply { background = background(PANEL, 18f) }
         outer.addView(panel, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(text(if (defaultProvider) "XtreamTV+ • Kullanıcı Ekle" else "Diğer Sağlayıcı • Kullanıcı Ekle", 21f, TEXT, true))
+        panel.addView(text(if (defaultProvider) "Varsayılan • Kullanıcı Ekle" else "XtreamTV+ • Kullanıcı Ekle", 21f, TEXT, true))
         spacer(panel, 16)
         panel.addView(text("1 - Kullanıcı adı", 14f, MUTED))
         spacer(panel, 5)
@@ -285,7 +285,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(46)))
         }
         spacer(outer, 15)
-        outer.addView(text("PRO IPTV  •  v0.6.0", 12f, MUTED).apply { gravity = Gravity.CENTER })
+        outer.addView(text("PRO IPTV  •  v0.6.1", 12f, MUTED).apply { gravity = Gravity.CENTER })
         setContentView(scroll)
     }
 
