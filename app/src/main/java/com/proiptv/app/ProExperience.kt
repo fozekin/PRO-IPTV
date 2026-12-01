@@ -3,6 +3,17 @@ package com.proiptv.app
 import android.app.Activity
 import android.app.Dialog
 import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.media3.common.C
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
+import android.os.SystemClock
+import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Locale
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -63,6 +74,14 @@ class ProExperience(
     private val cache=HashMap<String,IptvListing>()
     private var language="tr"
     private var status:TextView?=null
+    private var detailItem:IptvItem?=null
+    private var activeLiveChannels:List<IptvItem> = emptyList()
+    private var refreshDialog:Dialog?=null
+    private var refreshStage=0
+    private var refreshCounts=IntArray(3)
+    private var preferences=activity.getSharedPreferences("pro_iptv_playback",Context.MODE_PRIVATE)
+    private var audioPreference=preferences.getString("audio","tr") ?: "tr"
+    private var subtitlePreference=preferences.getString("subtitle","auto") ?: "auto"
 
     init {
         language=activity.getSharedPreferences("pro_iptv",Context.MODE_PRIVATE).getString("language","tr") ?: "tr"
@@ -113,12 +132,12 @@ class ProExperience(
     fun home() {
         stopPlayback()
         currentSection="home"
-        val root=base(loc("Ana Sayfa","Home"))
+        val root=base("")
         val container=col(8).apply{
             background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF2B1046.toInt(),NIGHT))
         }
-        val brand=label("PRO IPTV",34f,true).apply{gravity=Gravity.CENTER}
+        val brand=label("PRO IPTV",28f,true).apply{gravity=Gravity.CENTER}
         container.addView(brand)
         space(container,8)
         val items=listOf(
@@ -143,10 +162,37 @@ class ProExperience(
         actions.addView(button(loc("AYARLAR","SETTINGS")){settings()},LinearLayout.LayoutParams(0,dp(45),1f))
         actions.addView(button(loc("ÇIKIŞ","EXIT")){confirmExit()},LinearLayout.LayoutParams(0,dp(45),1f))
         container.addView(actions)
-        space(container,5)
-        val stamp=IptvData.lastUpdated(activity,server,user)
-        container.addView(label(if(stamp>0)loc("Son güncelleme: ","Last update: ")+DateFormat.getDateTimeInstance().format(Date(stamp))
-             else loc("Henüz liste güncellenmedi.","No list update yet."),12f,false,SOFT))
+        space(container,8)
+        val bottom=row().apply { gravity=Gravity.CENTER_VERTICAL }
+        val date=label("",13f,true)
+        val expiry=label("",13f,true)
+        bottom.addView(date,LinearLayout.LayoutParams(0,dp(48),1f))
+        bottom.addView(expiry,LinearLayout.LayoutParams(0,dp(48),2f))
+        container.addView(bottom)
+        val clock=object:Runnable {
+            override fun run(){
+                if(currentSection!="home")return
+                val now=Date()
+                date.text=SimpleDateFormat("dd.MM.yyyy  HH:mm",Locale("tr","TR")).format(now)
+                val exp=IptvData.expiry(activity,server,user)
+                if(exp<=0)expiry.text=loc("Bitiş: Bilinmiyor","Expiry: Unknown")
+                else {
+                    val end=java.time.Instant.ofEpochSecond(exp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    val today=java.time.LocalDate.now()
+                    val remaining=java.time.temporal.ChronoUnit.DAYS.between(today,end).coerceAtLeast(0)
+                    val period=java.time.Period.between(today,end)
+                    val months=if(end.isBefore(today))0 else period.years*12+period.months
+                    val days=if(end.isBefore(today))0 else period.days
+                    val formatted=end.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    expiry.text=if(remaining==0L)"Bitiş: $formatted • Süre doldu"
+                        else "Bitiş: $formatted • Kalan: $months ay $days gün"
+                    expiry.setTextColor(if(remaining<=7)0xFFFFA366.toInt() else WHITE)
+                }
+                uiHandler.postDelayed(this,30_000)
+            }
+        }
+        uiHandler.post(clock)
+        container.addView(label("v0.10.0",11f,false,SOFT))
         root.addView(container,LinearLayout.LayoutParams(-1,0,1f))
         activity.setContentView(root)
         if(cache.values.all{it.items.isEmpty()}) refresh()
@@ -238,6 +284,7 @@ class ProExperience(
         preview=null
         currentSection="live"
         val listing=cache["live"]?:IptvListing(emptyList(),emptyList())
+        activeLiveChannels=listing.items.filter{selectedCategory.isBlank()||it.category==selectedCategory}
         val root=base(sectionTitle("live"))
         val controls=row()
         val names=listOf(IptvCategory("",loc("Tümü","All")))+listing.categories
@@ -465,6 +512,7 @@ class ProExperience(
 
     private fun detail(item:IptvItem) {
         returnType=item.type
+        detailItem=item
         currentSection="detail"
         stopPlayback()
         val root=base(item.name)
@@ -494,7 +542,7 @@ class ProExperience(
                 details.removeAllViews()
                 if(item.type=="vod"){
                     details.addView(button(loc("FİLMİ OYNAT","PLAY MOVIE"),true){
-                        play(item);showInlinePlayer(details,item)
+                        play(item);fullScreen()
                     },LinearLayout.LayoutParams(-1,dp(48)))
                 }else{
                     if(result.seasons.isEmpty())details.addView(label(loc("Sezon bilgisi bulunamadı.","No season information.")))
@@ -529,7 +577,7 @@ class ProExperience(
                                 line.setOnClickListener{
                                     episodeQueue=active.episodes
                                     episodeIndex=index
-                                    play(ep);showInlinePlayer(details,ep)
+                                    play(ep);fullScreen()
                                 }
                                 episodeList.addView(line,LinearLayout.LayoutParams(-1,dp(62)))
                                 space(episodeList,4)
