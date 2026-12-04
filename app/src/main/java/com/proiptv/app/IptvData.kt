@@ -135,8 +135,9 @@ object IptvData {
             for(i in 0 until group.length()){
                 val ep=group.optJSONObject(i) ?: continue
                 val meta=ep.optJSONObject("info") ?: JSONObject()
+                val episodeExtension=ep.optString("container_extension").trim().trimStart('.').ifBlank{"mp4"}
                 episodes.add(IptvItem(ep.optString("id"),ep.optString("title","Bölüm ${i+1}"),key,
-                    meta.optString("movie_image"),"episode",ep.optString("container_extension","mp4"),meta.optString("plot")))
+                    meta.optString("movie_image"),"episode",episodeExtension,meta.optString("plot")))
             }
             seasons.add(IptvSeason(number,episodes))
         }
@@ -144,7 +145,7 @@ object IptvData {
     }
     fun streamUrl(server:String,user:String,pass:String,item:IptvItem):String {
         val path=when(item.type){"live"->"live";"vod"->"movie";else->"series"}
-        val ext=if(item.type=="live")"ts" else item.extension.ifBlank{"mp4"}
+        val ext=if(item.type=="live")"ts" else item.extension.trim().trimStart('.').ifBlank{"mp4"}
         return "${server.trimEnd('/')}/$path/${enc(user)}/${enc(pass)}/${item.id}.$ext"
     }
     fun schedule(context:Context,server:String,user:String) {
