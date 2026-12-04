@@ -1728,6 +1728,25 @@ class ProExperience(
         }
         fullscreen=dialog
         dialog.show()
+        // A fullscreen Dialog has its own Window; hide system navigation there too.
+        dialog.window?.let { win ->
+            @Suppress("DEPRECATION")
+            win.decorView.systemUiVisibility=(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                win.insetsController?.let { controller ->
+                    controller.systemBarsBehavior=
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(android.view.WindowInsets.Type.statusBars() or
+                        android.view.WindowInsets.Type.navigationBars())
+                }
+            }
+        }
         PlayerView.switchTargetView(exo,previousPreview,video)
         show()
     }
