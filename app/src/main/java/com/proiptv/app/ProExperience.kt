@@ -1102,6 +1102,7 @@ class ProExperience(
         box.tag="inline_player"
         container.addView(box,0)
     }
+    @OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun play(item:IptvItem,seekTo:Long=0L) {
         cancelPlaybackRetry()
         saveCurrentPosition()
