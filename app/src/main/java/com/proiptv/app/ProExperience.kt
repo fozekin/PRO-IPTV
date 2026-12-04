@@ -39,6 +39,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import java.text.DateFormat
@@ -59,6 +63,8 @@ class ProExperience(
     private val onAddAccount:()->Unit
 ) {
     private var player:ExoPlayer?=null
+    private var playbackRetry:Runnable?=null
+    private fun cancelPlaybackRetry(){playbackRetry?.let{uiHandler.removeCallbacks(it)};playbackRetry=null}
     private var preview:PlayerView?=null
     private var playing:IptvItem?=null
     private var fullscreen:Dialog?=null
@@ -486,6 +492,7 @@ class ProExperience(
     }
 
     private fun stopPlayback() {
+        cancelPlaybackRetry()
         saveCurrentPosition()
         playbackSubtitleColor=null
         playbackSubtitleSize=null
@@ -1096,6 +1103,7 @@ class ProExperience(
         container.addView(box,0)
     }
     private fun play(item:IptvItem,seekTo:Long=0L) {
+        cancelPlaybackRetry()
         saveCurrentPosition()
         playing=item
         if(item.type=="vod"){
@@ -1117,10 +1125,60 @@ class ProExperience(
             preview?.player=null
             fullscreenView?.player=null
             player?.release()
-            player=ExoPlayer.Builder(activity).build().also{ exo->
+            val httpFactory=DefaultHttpDataSource.Factory()
+                .setUserAgent("PRO-IPTV/0.7 Android")
+                .setConnectTimeoutMs(12000)
+                .setReadTimeoutMs(20000)
+                .setAllowCrossProtocolRedirects(true)
+            val mediaFactory=DefaultMediaSourceFactory(
+                DefaultDataSource.Factory(activity,httpFactory))
+            player=ExoPlayer.Builder(activity)
+                .setMediaSourceFactory(mediaFactory)
+                .build().also{ exo->
+                var attempt=0
                 exo.addListener(object:Player.Listener{
                     override fun onPlayerError(error:PlaybackException){
-                        Toast.makeText(activity,loc("Oynatma hatası: ","Playback error: ")+error.errorCodeName,Toast.LENGTH_LONG).show()
+                        if(player!==exo)return
+                        var cause:Throwable?=error
+                        var httpStatus:Int?=null
+                        while(cause!=null){
+                            if(cause is HttpDataSource.InvalidResponseCodeException){
+                                httpStatus=cause.responseCode
+                                break
+                            }
+                            cause=cause.cause
+                        }
+                        val retryable=httpStatus in listOf(429,500,502,503,504) ||
+                            error.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                            error.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                        if(retryable && attempt<2){
+                            val delay=if(attempt==0)2000L else 5000L
+                            attempt++
+                            val retry=Runnable {
+                                playbackRetry=null
+                                if(player===exo && playing?.id==item.id){
+                                    exo.prepare()
+                                    exo.playWhenReady=true
+                                }
+                            }
+                            cancelPlaybackRetry()
+                            playbackRetry=retry
+                            uiHandler.postDelayed(retry,delay)
+                            Toast.makeText(activity,loc("Bağlantı kesildi; yeniden deneniyor (","Connection interrupted; retrying (")+
+                                "$attempt/2)",Toast.LENGTH_SHORT).show()
+                        }else{
+                            val reason=when(httpStatus){
+                                401,403->loc("Yayın erişimi reddedildi","Stream access denied")
+                                404->loc("Yayın adresi bulunamadı","Stream URL not found")
+                                429->loc("Sunucu istek sınırına ulaştı","Server rate limit")
+                                500,502,503,504->loc("Yayın sunucusu yanıt veremiyor","Stream server unavailable")
+                                else->error.errorCodeName
+                            }
+                            val status=httpStatus?.let{" (HTTP $it)"}?:""
+                            Toast.makeText(activity,
+                                loc("Oynatma hatası: ","Playback error: ")+reason+status,
+                                Toast.LENGTH_LONG).show()
+                        }
                     }
                 })
                 exo.addListener(object:Player.Listener {
@@ -1129,6 +1187,11 @@ class ProExperience(
                         if(!isPlaying)saveCurrentPosition()
                     }
                     override fun onPlaybackStateChanged(state:Int) {
+                        if(player!==exo)return
+                        if(state==Player.STATE_READY) {
+                            attempt=0
+                            cancelPlaybackRetry()
+                        }
                         if(state==Player.STATE_READY && pendingResumePosition>0L){
                             val resume=pendingResumePosition
                             pendingResumePosition=0L
@@ -1655,6 +1718,7 @@ class ProExperience(
                 transferToPreview()
                 if(!transferred)video.player=null
             }else {
+                cancelPlaybackRetry()
                 video.player=null
                 player?.release();player=null;playing=null;playParentId=""
             }
@@ -2220,7 +2284,7 @@ class ProExperience(
             else -> {
                 content.addView(label("PRO IPTV",28f,true,0xFFDDB4FF.toInt()))
                 space(content,12)
-                content.addView(label("Purple Premium • v1.0.9",17f,true))
+                content.addView(label("Purple Premium • v1.0.10",17f,true))
                 content.addView(label(loc("Android TV, Android telefon ve BlueStacks için " +
                     "geliştirilmiş IPTV oynatıcı.",
                     "IPTV player for Android TV, Android phones and BlueStacks."),
